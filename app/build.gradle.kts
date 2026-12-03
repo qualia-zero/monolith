@@ -20,6 +20,18 @@ android {
         }
     }
 
+    applicationVariants.all {
+        val variant = this
+        outputs.all {
+            val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            output.outputFileName = if (variant.buildType.name == "release") {
+                "${variant.applicationId}_${variant.versionName}.apk"
+            } else {
+                "${variant.applicationId}_${variant.versionName}-${variant.buildType.name}.apk"
+            }
+        }
+    }
+
     signingConfigs {
         val releaseKs = rootProject.file("keystore/release.keystore")
         if (releaseKs.exists()) {
