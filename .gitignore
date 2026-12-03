@@ -1,15 +1,50 @@
-*.iml
-.gradle/
+# ==============================================================================
+# Secrets, Credentials & Signing Keys (NEVER commit)
+# ==============================================================================
+.env
+.env.*
+*.env
+!.env.example
 local.properties
-.idea/
-.DS_Store
+keystore/
+*.keystore
+*.jks
+*.pem
+*.key
+
+# ==============================================================================
+# Build Outputs, Dependencies & Caches (reproducible via build)
+# ==============================================================================
+.gradle/
+.cxx/
 build/
 **/build/
-captures/
-.cxx/
+dist/
+out/
 *.apk
 *.aab
-*.jks
-*.keystore
+
+# ==============================================================================
+# Logs & Runtime Data
+# ==============================================================================
+captures/
+logs/
+*.log
+
+# ==============================================================================
+# IDEs, Editors & OS Files
+# ==============================================================================
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/extensions.json
+*.sw?
+*~
+.DS_Store
+Thumbs.db
+
+# Local Reference Repositories (NEVER commit)
 reference/
-keystore/
+references/
