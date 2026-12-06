@@ -20,6 +20,7 @@ object DownloaderCommandBuilder {
     )
     private val FORMAT_ID_SUFFIX_REGEX = Regex("""\.f\d+$""")
     private val FILE_EXTENSION_SUFFIX_REGEX = Regex("""\.[a-zA-Z0-9]{2,5}$""")
+    private val URL_EXTRACT_REGEX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
     fun needsVideoFormatProbe(mode: DownloadMode, settings: DownloaderSettings): Boolean {
         return mode == DownloadMode.VIDEO && settings.videoFormatPreset == VideoFormatPreset.AUTO_VP9_H264
@@ -36,11 +37,7 @@ object DownloaderCommandBuilder {
             add("--skip-download" to null)
             add("--no-warnings" to null)
             add("--print" to "%(ext)s")
-            if (settings.allowPlaylists) {
-                add("--playlist-items" to "1")
-            } else {
-                add("--no-playlist" to null)
-            }
+            add("--no-playlist" to null)
             add("-f" to probeFormat)
         }
     }
@@ -193,9 +190,7 @@ object DownloaderCommandBuilder {
             }
         }
 
-        if (!settings.allowPlaylists) {
-            options.add("--no-playlist" to null)
-        }
+        options.add("--no-playlist" to null)
 
         val template = settings.outputTemplate.trim().ifBlank { "%(title)s.%(ext)s" }
         val cleanDir = outputDirPath.trimEnd('/', '\\')
@@ -383,16 +378,30 @@ object DownloaderCommandBuilder {
 
     fun parseUrls(rawInput: String): List<String> {
         if (rawInput.isBlank()) return emptyList()
-        return rawInput
-            .trim()
-            .split(Regex("""\s+"""))
-            .asSequence()
-            .map { it.trim() }
+        return URL_EXTRACT_REGEX.findAll(rawInput)
+            .map { match -> trimTrailingUrlPunctuation(match.value) }
             .filter { token ->
                 (token.startsWith("http://", ignoreCase = true) && token.length > "http://".length) ||
                     (token.startsWith("https://", ignoreCase = true) && token.length > "https://".length)
             }
             .distinct()
             .toList()
+    }
+
+    private fun trimTrailingUrlPunctuation(rawUrl: String): String {
+        var result = rawUrl.trim()
+        while (result.isNotEmpty()) {
+            val last = result.last()
+            val shouldTrim = when (last) {
+                '.', ',', ';', ':', '!', '?' -> true
+                ')' -> result.count { it == ')' } > result.count { it == '(' }
+                ']' -> result.count { it == ']' } > result.count { it == '[' }
+                '}' -> result.count { it == '}' } > result.count { it == '{' }
+                else -> false
+            }
+            if (!shouldTrim) break
+            result = result.dropLast(1)
+        }
+        return result
     }
 }

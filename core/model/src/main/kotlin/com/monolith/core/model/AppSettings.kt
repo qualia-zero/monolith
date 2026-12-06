@@ -33,6 +33,8 @@ data class AppSettings(
     val aiSystemPrompt: String = "",
     val aiExperimentalWriteTools: Boolean = false,
     val aiExperimentalTerminalAccess: Boolean = false,
+    val explorerSortBy: SortBy = SortBy.NAME,
+    val explorerSortOrder: SortOrder = SortOrder.ASCENDING,
 ) {
     val activeGeminiApiKey: String
         get() = geminiApiKeys.firstOrNull { it.id == activeGeminiApiKeyId }?.key

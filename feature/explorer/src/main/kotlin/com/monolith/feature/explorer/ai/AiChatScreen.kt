@@ -135,50 +135,6 @@ data class AiChatMessage(
     val thinkingLabel: String? = null,
 )
 
-private data class ThinkingLevelOption(
-    val id: String,
-    val label: String,
-)
-
-private data class GeminiModelOption(
-    val id: String,
-    val label: String,
-    val supportedThinkingLevels: List<ThinkingLevelOption>,
-) {
-    /** One level above the smallest supported level. */
-    val defaultThinkingLevel: String
-        get() = supportedThinkingLevels.getOrElse(1) { supportedThinkingLevels.first() }.id
-}
-
-private val THINKING_MINIMAL = ThinkingLevelOption("minimal", "Minimal")
-private val THINKING_LOW = ThinkingLevelOption("low", "Niedrig")
-private val THINKING_MEDIUM = ThinkingLevelOption("medium", "Mittel")
-private val THINKING_HIGH = ThinkingLevelOption("high", "Hoch")
-private val THINKING_XHIGH = ThinkingLevelOption("xhigh", "Sehr hoch")
-
-private val GEMINI_MODELS = listOf(
-    GeminiModelOption(
-        id = "gemini-3.5-flash-lite",
-        label = "Gemini 3.5 Flash-Lite",
-        supportedThinkingLevels = listOf(THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
-    ),
-    GeminiModelOption(
-        id = "gemini-3.8-flash",
-        label = "Gemini 3.8 Flash",
-        supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
-    ),
-    GeminiModelOption(
-        id = "gemini-4-hydrogen",
-        label = "Gemini 4 Hydrogen",
-        supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
-    ),
-    GeminiModelOption(
-        id = "gemini-4-neon",
-        label = "Gemini 4 Neon",
-        supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
-    ),
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiChatScreen(
@@ -207,13 +163,63 @@ fun AiChatScreen(
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var nextMessageId by remember { mutableStateOf(1L) }
 
-    val currentModelOption = remember(appSettings.aiModelId) {
-        GEMINI_MODELS.firstOrNull { it.id == appSettings.aiModelId } ?: GEMINI_MODELS.first()
+    var availableModels by remember(apiKey) {
+        mutableStateOf(
+            GeminiInteractionsClient.getCachedModels(apiKey)
+                ?: GeminiInteractionsClient.FALLBACK_GEMINI_MODELS,
+        )
+    }
+    var isLoadingModels by remember { mutableStateOf(false) }
+    var modelsLoadError by remember { mutableStateOf<String?>(null) }
+
+    fun refreshModels(forceRefresh: Boolean) {
+        if (apiKey.isBlank()) {
+            availableModels = GeminiInteractionsClient.FALLBACK_GEMINI_MODELS
+            modelsLoadError = null
+            return
+        }
+        scope.launch {
+            isLoadingModels = true
+            modelsLoadError = null
+            GeminiInteractionsClient.fetchAvailableModels(apiKey, forceRefresh = forceRefresh)
+                .onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        availableModels = fetched
+                    }
+                }
+                .onFailure { err ->
+                    modelsLoadError = err.message ?: "Modelle konnten nicht geladen werden."
+                }
+            isLoadingModels = false
+        }
+    }
+
+    LaunchedEffect(apiKey) {
+        refreshModels(forceRefresh = false)
+    }
+
+    val currentModelOption = remember(availableModels, appSettings.aiModelId) {
+        availableModels.firstOrNull { it.id == appSettings.aiModelId }
+            ?: GeminiInteractionsClient.FALLBACK_GEMINI_MODELS.firstOrNull { it.id == appSettings.aiModelId }
+            ?: GeminiModelOption(
+                id = appSettings.aiModelId,
+                label = appSettings.aiModelId,
+                supportedThinkingLevels = GeminiInteractionsClient.resolveThinkingLevels(
+                    appSettings.aiModelId.lowercase(),
+                    apiThinkingFlag = null,
+                ),
+            ).takeIf { appSettings.aiModelId.isNotBlank() }
+            ?: availableModels.first()
     }
     val currentThinkingOption = remember(currentModelOption, appSettings.aiThinkingLevel) {
-        currentModelOption.supportedThinkingLevels.firstOrNull { it.id == appSettings.aiThinkingLevel }
-            ?: currentModelOption.supportedThinkingLevels.firstOrNull { it.id == currentModelOption.defaultThinkingLevel }
-            ?: currentModelOption.supportedThinkingLevels.first()
+        val levels = currentModelOption.supportedThinkingLevels
+        if (levels.isEmpty()) {
+            null
+        } else {
+            levels.firstOrNull { it.id == appSettings.aiThinkingLevel }
+                ?: levels.firstOrNull { it.id == currentModelOption.defaultThinkingLevel }
+                ?: levels.first()
+        }
     }
 
     var starMenuExpanded by remember { mutableStateOf(false) }
@@ -288,7 +294,7 @@ fun AiChatScreen(
                 previousInteractionId = previousInteractionId,
                 currentDirectory = currentDirectory,
                 model = usedModel.id,
-                thinkingLevel = usedThinking.id,
+                thinkingLevel = usedThinking?.id.orEmpty(),
                 systemPromptTemplate = appSettings.aiSystemPrompt,
                 writeToolsEnabled = appSettings.aiExperimentalWriteTools,
                 terminalEnabled = appSettings.aiExperimentalTerminalAccess,
@@ -331,7 +337,7 @@ fun AiChatScreen(
                         text = current.text.ifBlank { "(Keine Textantwort erhalten)" },
                         toolStatus = null,
                         modelLabel = usedModel.label,
-                        thinkingLabel = usedThinking.label,
+                        thinkingLabel = usedThinking?.label,
                     )
                 }
             }.onFailure { err ->
@@ -348,7 +354,7 @@ fun AiChatScreen(
                         messages[idx] = messages[idx].copy(
                             toolStatus = null,
                             modelLabel = usedModel.label,
-                            thinkingLabel = usedThinking.label,
+                            thinkingLabel = usedThinking?.label,
                         )
                         messages.add(
                             AiChatMessage(
@@ -596,6 +602,11 @@ fun AiChatScreen(
         )
 
         val shortModel = currentModelOption.label.removePrefix("Gemini ")
+        val modelSubtitle = if (currentThinkingOption != null) {
+            "($shortModel · ${currentThinkingOption.label})"
+        } else {
+            "($shortModel)"
+        }
         MonolithCornerMenuOverlay(
             expanded = menuExpanded,
             anchorCenter = menuAnchorCenter,
@@ -603,7 +614,7 @@ fun AiChatScreen(
                 CornerMenuItem(
                     id = "model",
                     label = "Modell",
-                    subtitle = "($shortModel ${currentThinkingOption.label})",
+                    subtitle = modelSubtitle,
                     onClick = { showModelDialog = true },
                 ),
                 CornerMenuItem(
@@ -677,12 +688,47 @@ fun AiChatScreen(
         MonolithDialog(
             onDismissRequest = { showModelDialog = false },
             title = "Modell wählen",
+            dismissLabel = if (apiKey.isNotBlank()) "Aktualisieren" else null,
+            onDismissClick = if (apiKey.isNotBlank()) {
+                { refreshModels(forceRefresh = true) }
+            } else {
+                null
+            },
+            dismissEnabled = !isLoadingModels,
             confirmLabel = "Schließen",
             onConfirmClick = { showModelDialog = false },
         ) {
-            GEMINI_MODELS.forEach { option ->
+            if (isLoadingModels) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Verfügbare Modelle werden geladen…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (apiKey.isBlank()) {
+                Text(
+                    text = "Ohne API-Key wird die Standardliste angezeigt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (modelsLoadError != null) {
+                Text(
+                    text = "Abruf fehlgeschlagen (${modelsLoadError}). Standardliste wird angezeigt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            availableModels.forEach { option ->
                 MonolithDialogOption(
                     label = option.label,
+                    subtitle = option.id,
                     selected = currentModelOption.id == option.id,
                     onClick = {
                         val preselectedLevel = option.defaultThinkingLevel
@@ -693,7 +739,9 @@ fun AiChatScreen(
                             )
                         }
                         showModelDialog = false
-                        showThinkingDialog = true
+                        if (option.supportedThinkingLevels.isNotEmpty()) {
+                            showThinkingDialog = true
+                        }
                     },
                 )
             }
@@ -711,7 +759,7 @@ fun AiChatScreen(
             supportedLevels.forEach { option ->
                 MonolithDialogOption(
                     label = option.label,
-                    selected = currentThinkingOption.id == option.id,
+                    selected = currentThinkingOption?.id == option.id,
                     onClick = {
                         AppSettingsStore.update { it.copy(aiThinkingLevel = option.id) }
                         showThinkingDialog = false

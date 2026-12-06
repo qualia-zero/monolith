@@ -117,6 +117,7 @@ import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.monolithMenuBackdrop
 import com.monolith.core.ui.components.MonolithRefreshIndicator
+import com.monolith.core.ui.components.monolithSelectedContainerColor
 import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
@@ -1049,7 +1050,7 @@ private fun AppListRow(
     onLongClick: () -> Unit,
 ) {
     val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        monolithSelectedContainerColor()
     } else {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
     }
@@ -1064,7 +1065,7 @@ private fun AppListRow(
         shape = CutCornerShape(10.dp),
         color = containerColor,
         border = if (isSelected) {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         } else {
             null
         },

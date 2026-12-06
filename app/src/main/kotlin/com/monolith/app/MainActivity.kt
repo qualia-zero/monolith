@@ -134,6 +134,8 @@ class MainActivity : ComponentActivity() {
             var pendingOpen by remember { mutableStateOf<PendingOpenRequest?>(null) }
             var pendingShareFiles by remember { mutableStateOf<List<IncomingSharedFile>?>(null) }
             var shareSavePickerRequest by remember { mutableStateOf<LocalPickerRequest?>(null) }
+            var downloaderSharedUrlNonce by remember { mutableLongStateOf(0L) }
+            var downloaderSharedUrlText by remember { mutableStateOf("") }
             var isResolvingExternalIntent by remember { mutableStateOf(false) }
             var downloadingRemoteFile by remember { mutableStateOf<Pair<String, String>?>(null) }
             val transferProgress by FileTransferService.progress.collectAsState()
@@ -448,18 +450,33 @@ class MainActivity : ComponentActivity() {
                 isResolvingExternalIntent = true
                 val payload = resolveIncomingIntent(applicationContext, incoming)
                 isResolvingExternalIntent = false
-                if (payload == null || payload.files.isEmpty()) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Dateien konnten nicht geladen werden.",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    return@LaunchedEffect
-                }
-                if (payload.action == Intent.ACTION_VIEW) {
-                    openIncomingFiles(payload.files)
-                } else {
-                    pendingShareFiles = payload.files
+                when {
+                    payload != null && payload.files.isNotEmpty() -> {
+                        if (payload.action == Intent.ACTION_VIEW) {
+                            openIncomingFiles(payload.files)
+                        } else {
+                            pendingShareFiles = payload.files
+                        }
+                    }
+                    payload != null && payload.sharedUrls.isNotEmpty() -> {
+                        downloaderSharedUrlText = payload.sharedUrls.joinToString("\n")
+                        downloaderSharedUrlNonce++
+                        activeDestination = MainDestination.DOWNLOADER
+                    }
+                    payload != null && payload.hasSharedText -> {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Kein gültiger Link zum Teilen gefunden.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    else -> {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Dateien konnten nicht geladen werden.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
             }
 
@@ -570,6 +587,8 @@ class MainActivity : ComponentActivity() {
                         DownloaderScreen(
                             hasStoragePermission = hasStoragePermission,
                             onRequestStoragePermission = ::requestAllFilesAccess,
+                            incomingSharedUrlNonce = downloaderSharedUrlNonce,
+                            incomingSharedUrlText = downloaderSharedUrlText,
                             onBack = { activeDestination = MainDestination.EXPLORER },
                             onNavigateToFiles = { activeDestination = MainDestination.EXPLORER },
                             onNavigateToArchives = {

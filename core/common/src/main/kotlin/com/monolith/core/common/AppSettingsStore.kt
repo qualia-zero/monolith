@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.monolith.core.model.AppSettings
 import com.monolith.core.model.GeminiApiKeyEntry
+import com.monolith.core.model.SortBy
+import com.monolith.core.model.SortOrder
 import com.monolith.core.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,8 @@ object AppSettingsStore {
     private const val KEY_AI_SYSTEM_PROMPT = "ai_system_prompt"
     private const val KEY_AI_EXPERIMENTAL_WRITE_TOOLS = "ai_experimental_write_tools"
     private const val KEY_AI_EXPERIMENTAL_TERMINAL_ACCESS = "ai_experimental_terminal_access"
+    private const val KEY_EXPLORER_SORT_BY = "explorer_sort_by"
+    private const val KEY_EXPLORER_SORT_ORDER = "explorer_sort_order"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -153,6 +157,13 @@ object AppSettingsStore {
             parsedKeys
         }
 
+        val explorerSortByName = sp.getString(KEY_EXPLORER_SORT_BY, defaults.explorerSortBy.name)
+        val explorerSortBy = runCatching { SortBy.valueOf(explorerSortByName ?: defaults.explorerSortBy.name) }
+            .getOrDefault(defaults.explorerSortBy)
+        val explorerSortOrderName = sp.getString(KEY_EXPLORER_SORT_ORDER, defaults.explorerSortOrder.name)
+        val explorerSortOrder = runCatching { SortOrder.valueOf(explorerSortOrderName ?: defaults.explorerSortOrder.name) }
+            .getOrDefault(defaults.explorerSortOrder)
+
         return AppSettings(
             themeMode = themeMode,
             hapticsEnabled = sp.getBoolean(KEY_HAPTICS_ENABLED, defaults.hapticsEnabled),
@@ -180,6 +191,8 @@ object AppSettingsStore {
                 KEY_AI_EXPERIMENTAL_TERMINAL_ACCESS,
                 defaults.aiExperimentalTerminalAccess,
             ),
+            explorerSortBy = explorerSortBy,
+            explorerSortOrder = explorerSortOrder,
         )
     }
 
@@ -214,6 +227,8 @@ object AppSettingsStore {
             ?.putString(KEY_AI_SYSTEM_PROMPT, value.aiSystemPrompt)
             ?.putBoolean(KEY_AI_EXPERIMENTAL_WRITE_TOOLS, value.aiExperimentalWriteTools)
             ?.putBoolean(KEY_AI_EXPERIMENTAL_TERMINAL_ACCESS, value.aiExperimentalTerminalAccess)
+            ?.putString(KEY_EXPLORER_SORT_BY, value.explorerSortBy.name)
+            ?.putString(KEY_EXPLORER_SORT_ORDER, value.explorerSortOrder.name)
             ?.apply()
     }
 
