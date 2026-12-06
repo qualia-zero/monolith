@@ -113,15 +113,19 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.FolderHiddenPrefsStore
 import com.monolith.core.media.MpvEngine
 import com.monolith.core.media.ThumbnailEngine
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.SortBy
+import com.monolith.core.model.SortOrder
 import com.monolith.core.model.ThemeMode
 import com.monolith.core.model.VfsNode
 import com.monolith.core.ui.components.CornerMenuItem
@@ -132,6 +136,7 @@ import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
 import com.monolith.core.ui.components.MonolithLoadingSpinner
 import com.monolith.core.ui.components.MonolithRefreshIndicator
+import com.monolith.core.ui.components.monolithSelectedRow
 import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
@@ -272,7 +277,10 @@ fun ExplorerScreen(
     val showHidden = remember(currentPath, activeLocation, driveStack, smbStack, hiddenPrefsVersion) {
         FolderHiddenPrefsStore.isShowHidden(context, currentPath, currentAncestors)
     }
-    var sortBy by remember { mutableStateOf(SortBy.NAME) }
+    AppSettingsStore.init(context)
+    val appSettings by AppSettingsStore.settings.collectAsState()
+    val sortBy = appSettings.explorerSortBy
+    val sortOrder = appSettings.explorerSortOrder
     var menuExpanded by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -388,6 +396,7 @@ fun ExplorerScreen(
         currentPath,
         showHidden,
         sortBy,
+        sortOrder,
         hasStoragePermission,
         signedInEmail,
         activeSmbServerId,
@@ -420,16 +429,7 @@ fun ExplorerScreen(
             if (requestId != loadRequestSeq) return@LaunchedEffect
             smbAuthErrorServerId = null
             nodes = withContext(Dispatchers.Default) {
-                raw.sortedWith(
-                    compareByDescending<VfsNode> { it.isDirectory }.thenBy {
-                        when (sortBy) {
-                            SortBy.NAME -> it.name.lowercase()
-                            SortBy.SIZE -> it.sizeBytes.toString().padStart(20, '0')
-                            SortBy.DATE_MODIFIED -> it.lastModifiedMs.toString().padStart(20, '0')
-                            SortBy.TYPE -> it.category.name
-                        }
-                    }
-                )
+                sortVfsNodes(raw, sortBy, sortOrder)
             }
             isLoading = false
         } catch (e: CancellationException) {
@@ -1469,6 +1469,7 @@ fun ExplorerScreen(
             CornerMenuItem(
                 id = "sort",
                 label = "Sortieren nach",
+                subtitle = sortSummaryLabel(sortBy, sortOrder),
                 onClick = { showSortDialog = true },
             ),
         )
@@ -1691,20 +1692,61 @@ fun ExplorerScreen(
             onConfirmClick = { showSortDialog = false },
         ) {
             val options = listOf(
-                SortBy.NAME to "Name",
-                SortBy.SIZE to "Größe",
-                SortBy.DATE_MODIFIED to "Datum",
-                SortBy.TYPE to "Typ",
+                SortBy.NAME,
+                SortBy.DATE_MODIFIED,
+                SortBy.SIZE,
+                SortBy.TYPE,
             )
-            options.forEach { (option, label) ->
+            options.forEach { option ->
+                val isCurrent = sortBy == option
+                val previewOrder = if (isCurrent) sortOrder else defaultSortOrderFor(option)
                 MonolithDialogOption(
-                    label = label,
-                    selected = sortBy == option,
+                    label = sortByLabel(option),
+                    subtitle = sortOrderSubtitle(option, previewOrder),
+                    selected = isCurrent,
                     onClick = {
-                        sortBy = option
-                        showSortDialog = false
+                        AppSettingsStore.update { current ->
+                            if (current.explorerSortBy == option) {
+                                val toggled = if (current.explorerSortOrder == SortOrder.ASCENDING) {
+                                    SortOrder.DESCENDING
+                                } else {
+                                    SortOrder.ASCENDING
+                                }
+                                current.copy(explorerSortOrder = toggled)
+                            } else {
+                                current.copy(
+                                    explorerSortBy = option,
+                                    explorerSortOrder = defaultSortOrderFor(option),
+                                )
+                            }
+                        }
                     },
                 )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            val directionChoices = when (sortBy) {
+                SortBy.DATE_MODIFIED, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
+                SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                directionChoices.forEach { orderOption ->
+                    FilterChip(
+                        selected = sortOrder == orderOption,
+                        onClick = {
+                            AppSettingsStore.update { it.copy(explorerSortOrder = orderOption) }
+                        },
+                        shape = LocalMonolithButtonShape.current,
+                        label = { Text(sortOrderChipLabel(sortBy, orderOption)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -1998,13 +2040,7 @@ internal fun FileRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isSelected) {
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                } else {
-                    Modifier
-                }
-            )
+            .monolithSelectedRow(isSelected)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -2014,7 +2050,12 @@ internal fun FileRow(
     ) {
         if (isSelected) {
             Box(
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        shape = CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -2036,6 +2077,7 @@ internal fun FileRow(
             Text(
                 text = node.name,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

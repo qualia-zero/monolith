@@ -26,7 +26,6 @@ object DownloaderSettingsStore {
     private const val KEY_THUMBNAIL_EMBED_MODE = "thumbnail_embed_mode"
     private const val KEY_EMBED_SUBTITLES = "embed_subtitles"
     private const val KEY_SUBTITLE_LANGUAGES = "subtitle_languages"
-    private const val KEY_ALLOW_PLAYLISTS = "allow_playlists"
     private const val KEY_OUTPUT_TEMPLATE = "output_template"
     private const val KEY_OUTPUT_DIRECTORY = "output_directory"
     private const val KEY_UPDATE_CHANNEL = "update_channel"
@@ -121,7 +120,6 @@ object DownloaderSettingsStore {
             embedSubtitles = sp.getBoolean(KEY_EMBED_SUBTITLES, defaults.embedSubtitles),
             subtitleLanguages = sp.getString(KEY_SUBTITLE_LANGUAGES, defaults.subtitleLanguages)
                 ?: defaults.subtitleLanguages,
-            allowPlaylists = sp.getBoolean(KEY_ALLOW_PLAYLISTS, defaults.allowPlaylists),
             outputTemplate = sp.getString(KEY_OUTPUT_TEMPLATE, defaults.outputTemplate)
                 ?: defaults.outputTemplate,
             outputDirectory = sp.getString(KEY_OUTPUT_DIRECTORY, defaults.outputDirectory).orEmpty(),
@@ -150,7 +148,6 @@ object DownloaderSettingsStore {
             .putString(KEY_THUMBNAIL_EMBED_MODE, value.thumbnailEmbedMode.name)
             .putBoolean(KEY_EMBED_SUBTITLES, value.embedSubtitles)
             .putString(KEY_SUBTITLE_LANGUAGES, value.subtitleLanguages)
-            .putBoolean(KEY_ALLOW_PLAYLISTS, value.allowPlaylists)
             .putString(KEY_OUTPUT_TEMPLATE, value.outputTemplate)
             .putString(KEY_OUTPUT_DIRECTORY, value.outputDirectory)
             .putString(KEY_UPDATE_CHANNEL, value.updateChannel.name)

@@ -107,6 +107,7 @@ import com.monolith.core.ui.components.monolithMenuBackdrop
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
 import com.monolith.core.ui.components.MonolithLoadingSpinner
+import com.monolith.core.ui.components.monolithSelectedRow
 import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
@@ -1413,13 +1414,7 @@ private fun StorageFolderExplorerRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isSelected) {
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                } else {
-                    Modifier
-                },
-            )
+            .monolithSelectedRow(isSelected)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -1551,13 +1546,7 @@ private fun StorageDirectFileExplorerRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isSelected) {
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                } else {
-                    Modifier
-                },
-            )
+            .monolithSelectedRow(isSelected)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -1895,13 +1884,7 @@ private fun AnalyzedFileRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isSelected) {
-                    Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f))
-                } else {
-                    Modifier
-                },
-            )
+            .monolithSelectedRow(isSelected)
             .combinedClickable(
                 onClick = onToggle,
                 onLongClick = onLongClick,

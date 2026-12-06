@@ -11,6 +11,25 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+
+data class ThinkingLevelOption(
+    val id: String,
+    val label: String,
+)
+
+data class GeminiModelOption(
+    val id: String,
+    val label: String,
+    val description: String = "",
+    val supportedThinkingLevels: List<ThinkingLevelOption> = emptyList(),
+) {
+    /** One level above the smallest supported level, or empty if thinking is unsupported. */
+    val defaultThinkingLevel: String
+        get() = supportedThinkingLevels.getOrElse(1) {
+            supportedThinkingLevels.firstOrNull() ?: return ""
+        }.id
+}
 
 data class ToolCallTrace(
     val name: String,
@@ -82,8 +101,266 @@ object GeminiInteractionsClient {
     val DEFAULT_SYSTEM_PROMPT: String = buildDefaultSystemPrompt()
 
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
+    private const val MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
     private const val API_REVISION = "2026-05-20"
     private const val MAX_TOOL_ROUNDS = 6
+
+    val THINKING_MINIMAL = ThinkingLevelOption("minimal", "Minimal")
+    val THINKING_LOW = ThinkingLevelOption("low", "Niedrig")
+    val THINKING_MEDIUM = ThinkingLevelOption("medium", "Mittel")
+    val THINKING_HIGH = ThinkingLevelOption("high", "Hoch")
+    val THINKING_XHIGH = ThinkingLevelOption("xhigh", "Sehr hoch")
+
+    val FALLBACK_GEMINI_MODELS: List<GeminiModelOption> = listOf(
+        GeminiModelOption(
+            id = "gemini-4-neon",
+            label = "Gemini 4 Neon",
+            supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
+        ),
+        GeminiModelOption(
+            id = "gemini-4-hydrogen",
+            label = "Gemini 4 Hydrogen",
+            supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
+        ),
+        GeminiModelOption(
+            id = "gemini-4-carbon",
+            label = "Gemini 4 Carbon",
+            supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+        ),
+        GeminiModelOption(
+            id = "gemini-4-argon",
+            label = "Gemini 4 Argon",
+            supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+        ),
+        GeminiModelOption(
+            id = "gemini-3.8-flash",
+            label = "Gemini 3.8 Flash",
+            supportedThinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+        ),
+        GeminiModelOption(
+            id = "gemini-3.5-flash-lite",
+            label = "Gemini 3.5 Flash-Lite",
+            supportedThinkingLevels = listOf(THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+        ),
+    )
+
+    private val NON_CHAT_MODEL_MARKERS = listOf(
+        "embedding",
+        "tts",
+        "image",
+        "live",
+        "native-audio",
+        "audio",
+        "robotics",
+        "computer-use",
+        "omni",
+        "decision",
+        "vision",
+        "aqa",
+        "tuning",
+        "learnlm",
+    )
+
+    private val GEMINI_VERSION_REGEX = Regex("""^gemini-(\d+)(?:\.(\d+))?""")
+    private val DATED_OR_PREVIEW_REGEX = Regex("""-(?:\d{3,}|exp|preview|latest)(?:-|$)""")
+
+    private val modelsCache = ConcurrentHashMap<String, List<GeminiModelOption>>()
+
+    fun getCachedModels(apiKey: String): List<GeminiModelOption>? {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) return null
+        return modelsCache[trimmed]?.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun fetchAvailableModels(
+        apiKey: String,
+        forceRefresh: Boolean = false,
+    ): Result<List<GeminiModelOption>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmedKey = apiKey.trim()
+            require(trimmedKey.isNotEmpty()) { "API-Key fehlt." }
+
+            if (!forceRefresh) {
+                modelsCache[trimmedKey]?.takeIf { it.isNotEmpty() }?.let { return@runCatching it }
+            }
+
+            val encodedKey = URLEncoder.encode(trimmedKey, "UTF-8")
+            val pages = mutableListOf<String>()
+            var pageToken: String? = null
+            var pageCount = 0
+
+            do {
+                pageCount++
+                val urlStr = buildString {
+                    append("$MODELS_ENDPOINT?pageSize=1000&key=$encodedKey")
+                    if (!pageToken.isNullOrBlank()) {
+                        append("&pageToken=")
+                        append(URLEncoder.encode(pageToken, "UTF-8"))
+                    }
+                }
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("Accept", "application/json")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val errorBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val parsedMessage = runCatching {
+                            JSONObject(errorBody).optJSONObject("error")?.optString("message")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                        throw IllegalStateException(parsedMessage ?: "Modelle konnten nicht geladen werden ($code).")
+                    }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    pages.add(body)
+                    pageToken = runCatching {
+                        JSONObject(body).optString("nextPageToken").takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                } finally {
+                    conn.disconnect()
+                }
+            } while (!pageToken.isNullOrBlank() && pageCount < 5)
+
+            val parsed = parseModelsResponse(pages)
+            if (parsed.isEmpty()) {
+                throw IllegalStateException("Keine kompatiblen Gemini-Chat-Modelle gefunden.")
+            }
+            modelsCache[trimmedKey] = parsed
+            parsed
+        }
+    }
+
+    internal data class RawModelDescriptor(
+        val name: String,
+        val baseModelId: String = "",
+        val displayName: String = "",
+        val description: String = "",
+        val supportedGenerationMethods: List<String> = emptyList(),
+        val thinking: Boolean? = null,
+    )
+
+    internal fun parseModelsResponse(pages: List<String>): List<GeminiModelOption> {
+        val descriptors = buildList {
+            for (rawPage in pages) {
+                val root = runCatching { JSONObject(rawPage) }.getOrNull() ?: continue
+                val modelsArray = root.optJSONArray("models") ?: continue
+                for (i in 0 until modelsArray.length()) {
+                    val obj = modelsArray.optJSONObject(i) ?: continue
+                    val methods = obj.optJSONArray("supportedGenerationMethods")
+                    val methodList = if (methods != null) {
+                        (0 until methods.length()).mapNotNull { idx ->
+                            methods.optString(idx).takeIf { it.isNotBlank() }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    val apiThinkingFlag: Boolean? = if (obj.has("thinking") && !obj.isNull("thinking")) {
+                        obj.optBoolean("thinking")
+                    } else {
+                        null
+                    }
+                    add(
+                        RawModelDescriptor(
+                            name = obj.optString("name").trim(),
+                            baseModelId = obj.optString("baseModelId").trim(),
+                            displayName = obj.optString("displayName").trim(),
+                            description = obj.optString("description").trim(),
+                            supportedGenerationMethods = methodList,
+                            thinking = apiThinkingFlag,
+                        ),
+                    )
+                }
+            }
+        }
+        return filterAndSortModels(descriptors)
+    }
+
+    internal fun filterAndSortModels(descriptors: List<RawModelDescriptor>): List<GeminiModelOption> {
+        val byId = LinkedHashMap<String, GeminiModelOption>()
+        for (item in descriptors) {
+            val id = item.name.removePrefix("models/").ifBlank { item.baseModelId }
+            if (id.isBlank()) continue
+            val lowerId = id.lowercase()
+            if (!lowerId.startsWith("gemini-")) continue
+            if (NON_CHAT_MODEL_MARKERS.any { lowerId.contains(it) }) continue
+
+            if (item.supportedGenerationMethods.isNotEmpty()) {
+                val supportsChat = item.supportedGenerationMethods.any {
+                    it == "generateContent" || it == "createInteraction"
+                }
+                if (!supportsChat) continue
+            }
+
+            val displayName = item.displayName.trim().ifBlank { formatModelDisplayName(id) }
+            val levels = resolveThinkingLevels(lowerId, item.thinking)
+
+            byId.putIfAbsent(
+                id,
+                GeminiModelOption(
+                    id = id,
+                    label = displayName,
+                    description = item.description.trim(),
+                    supportedThinkingLevels = levels,
+                ),
+            )
+        }
+
+        return byId.values.sortedWith(
+            compareByDescending<GeminiModelOption> { modelVersionRank(it.id) }
+                .thenBy { if (DATED_OR_PREVIEW_REGEX.containsMatchIn(it.id.lowercase())) 1 else 0 }
+                .thenBy { it.label.lowercase() },
+        )
+    }
+
+    internal fun resolveThinkingLevels(
+        modelIdLower: String,
+        apiThinkingFlag: Boolean?,
+    ): List<ThinkingLevelOption> {
+        if (apiThinkingFlag == false) return emptyList()
+        return when {
+            modelIdLower.startsWith("gemini-4-neon") ||
+                modelIdLower.startsWith("gemini-4-hydrogen") ->
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH)
+
+            modelIdLower.startsWith("gemini-3.6-flash") ||
+                modelIdLower.startsWith("gemini-3.5-flash-lite") ||
+                modelIdLower.startsWith("gemini-3.1-flash-lite") ||
+                modelIdLower.startsWith("gemini-3-flash") ->
+                listOf(THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)
+
+            modelIdLower.startsWith("gemini-3-pro") ->
+                listOf(THINKING_LOW, THINKING_HIGH)
+
+            apiThinkingFlag == true ||
+                modelIdLower.startsWith("gemini-4-") ||
+                modelIdLower.startsWith("gemini-3.8-") ||
+                modelIdLower.startsWith("gemini-3.1-") ||
+                modelIdLower.startsWith("gemini-2.5-") ||
+                (modelVersionRank(modelIdLower) >= 500) ->
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)
+
+            else -> emptyList()
+        }
+    }
+
+    private fun modelVersionRank(modelId: String): Int {
+        val match = GEMINI_VERSION_REGEX.find(modelId.lowercase()) ?: return 0
+        val major = match.groupValues[1].toIntOrNull() ?: 0
+        val minor = match.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+        return major * 100 + minor
+    }
+
+    private fun formatModelDisplayName(id: String): String {
+        return id.split('-')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part ->
+                part.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+                }
+            }
+    }
 
     private data class PendingFunctionCall(
         val id: String,
@@ -133,13 +410,15 @@ object GeminiInteractionsClient {
                 val body = JSONObject().apply {
                     put("model", model)
                     put("stream", true)
-                    put(
-                        "generation_config",
-                        JSONObject().apply {
-                            put("thinking_level", thinkingLevel)
-                            put("thinking_summaries", "auto")
-                        },
-                    )
+                    if (thinkingLevel.isNotBlank()) {
+                        put(
+                            "generation_config",
+                            JSONObject().apply {
+                                put("thinking_level", thinkingLevel)
+                                put("thinking_summaries", "auto")
+                            },
+                        )
+                    }
                     put("tools", toolDeclarations)
                     if (activePrevId == null) {
                         put("system_instruction", resolvedPrompt)

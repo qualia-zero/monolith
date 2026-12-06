@@ -177,7 +177,6 @@ class DownloaderCommandBuilderTest {
     fun `disabled sleep interval and no-playlist and thumbnail and subtitles options`() {
         val settings = DownloaderSettings(
             sleepIntervalEnabled = false,
-            allowPlaylists = false,
             thumbnailEmbedMode = ThumbnailEmbedMode.ALWAYS,
             embedSubtitles = true,
             subtitleLanguages = "de,en,ja",
@@ -288,6 +287,22 @@ class DownloaderCommandBuilderTest {
                 "https://vimeo.com/999",
             ),
             DownloaderCommandBuilder.parseUrls(input),
+        )
+    }
+
+    @Test
+    fun `parseUrls extracts links from shared text with titles and punctuation`() {
+        val shared = """
+            Schau dir dieses Video an: https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc123!
+            Und hier (https://en.wikipedia.org/wiki/Kotlin_(programming_language)).
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc123",
+                "https://en.wikipedia.org/wiki/Kotlin_(programming_language)",
+            ),
+            DownloaderCommandBuilder.parseUrls(shared),
         )
     }
 

@@ -131,6 +131,8 @@ fun DownloaderScreen(
     onOpenFolderInExplorer: (String) -> Unit,
     onOpenDownloadedFile: (String) -> Unit,
     modifier: Modifier = Modifier,
+    incomingSharedUrlNonce: Long = 0L,
+    incomingSharedUrlText: String = "",
     onSelectApps: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -168,6 +170,28 @@ fun DownloaderScreen(
                 channel = current.updateChannel,
                 forceCheck = false,
             )
+        }
+    }
+
+    LaunchedEffect(incomingSharedUrlNonce) {
+        if (incomingSharedUrlNonce > 0L && incomingSharedUrlText.isNotBlank()) {
+            val incomingUrls = DownloaderCommandBuilder.parseUrls(incomingSharedUrlText)
+            if (incomingUrls.isNotEmpty()) {
+                val existingUrls = DownloaderCommandBuilder.parseUrls(urlInput).toSet()
+                val newUrls = incomingUrls.filterNot { it in existingUrls }
+                urlInput = when {
+                    urlInput.isBlank() -> incomingUrls.joinToString("\n")
+                    newUrls.isEmpty() -> urlInput
+                    else -> "${urlInput.trimEnd()}\n${newUrls.joinToString("\n")}"
+                }
+                showDownloaderSettings = false
+                val msg = if (incomingUrls.size == 1) {
+                    "Link aus Teilen übernommen."
+                } else {
+                    "${incomingUrls.size} Links aus Teilen übernommen."
+                }
+                snackbarHostState.showSnackbar(msg)
+            }
         }
     }
 
@@ -1482,21 +1506,6 @@ private fun DownloaderSettingsSubscreen(
                             )
                         }
                     }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-
-                    DialogSwitchRow(
-                        title = "Playlists herunterladen",
-                        subtitle = "Bei Playlist-Links alle Titel herunterladen statt nur ein einzelnes Video.",
-                        checked = settings.allowPlaylists,
-                        onCheckedChange = { enabled ->
-                            DownloaderSettingsStore.update { it.copy(allowPlaylists = enabled) }
-                        },
-                    )
                 }
 
                 DownloaderSettingsSubmenu.ENGINE -> {

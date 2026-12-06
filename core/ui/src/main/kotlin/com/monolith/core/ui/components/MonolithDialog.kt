@@ -168,7 +168,7 @@ fun MonolithDialogOption(
         modifier = modifier.fillMaxWidth(),
         shape = CutCornerShape(8.dp),
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            monolithSelectedDialogOptionColor()
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import com.monolith.core.common.MimeNormalizer
 import com.monolith.core.ui.components.MonolithDialog
+import com.monolith.feature.explorer.downloader.DownloaderCommandBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -58,7 +59,9 @@ data class IncomingSharedFile(
 
 data class IncomingIntentPayload(
     val action: String,
-    val files: List<IncomingSharedFile>,
+    val files: List<IncomingSharedFile> = emptyList(),
+    val sharedUrls: List<String> = emptyList(),
+    val hasSharedText: Boolean = false,
 )
 
 suspend fun resolveIncomingIntent(
@@ -69,19 +72,53 @@ suspend fun resolveIncomingIntent(
     val action = intent.action ?: return@withContext null
 
     val uris = extractUrisFromIntent(action, intent)
-    if (uris.isEmpty()) return@withContext null
-
-    cleanupStaleIncomingCache(context.cacheDir)
-
-    val resolved = uris.mapNotNull { uri ->
-        runCatching { resolveSingleUri(context, uri) }.getOrNull()
+    val resolvedFiles = if (uris.isNotEmpty()) {
+        cleanupStaleIncomingCache(context.cacheDir)
+        uris.mapNotNull { uri ->
+            runCatching { resolveSingleUri(context, uri) }.getOrNull()
+        }
+    } else {
+        emptyList()
     }
-    if (resolved.isEmpty()) return@withContext null
+
+    val textCandidates = extractSharedTextCandidates(action, intent)
+    val sharedUrls = textCandidates
+        .flatMap { DownloaderCommandBuilder.parseUrls(it) }
+        .distinct()
+    val hasSharedText = textCandidates.any { it.isNotBlank() }
+
+    if (resolvedFiles.isEmpty() && sharedUrls.isEmpty() && !hasSharedText) {
+        return@withContext null
+    }
 
     IncomingIntentPayload(
         action = action,
-        files = resolved,
+        files = resolvedFiles,
+        sharedUrls = sharedUrls,
+        hasSharedText = hasSharedText,
     )
+}
+
+private fun extractSharedTextCandidates(action: String, intent: Intent): List<String> {
+    if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) {
+        return emptyList()
+    }
+    val result = mutableListOf<String>()
+    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let {
+        result.add(it)
+    }
+    intent.getStringExtra(Intent.EXTRA_HTML_TEXT)?.takeIf { it.isNotBlank() }?.let {
+        result.add(it)
+    }
+    val clipData = intent.clipData
+    if (clipData != null) {
+        for (i in 0 until clipData.itemCount) {
+            clipData.getItemAt(i)?.text?.toString()?.takeIf { it.isNotBlank() }?.let {
+                result.add(it)
+            }
+        }
+    }
+    return result
 }
 
 private fun extractUrisFromIntent(action: String, intent: Intent): List<Uri> {

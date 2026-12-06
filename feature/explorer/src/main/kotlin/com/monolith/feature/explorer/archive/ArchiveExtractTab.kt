@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.monolith.core.ui.components.MonolithLoadingSpinner
+import com.monolith.core.ui.components.monolithSelectedRow
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -400,13 +401,7 @@ internal fun ExtractArchiveTab(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
-                                    } else {
-                                        Modifier
-                                    },
-                                )
+                                .monolithSelectedRow(isSelected)
                                 .combinedClickable(
                                     onClick = { onEntryClick(entry) },
                                     onLongClick = { onEntryLongClick(entry) },
@@ -448,6 +443,7 @@ internal fun ExtractArchiveTab(
                                 Text(
                                     text = entry.name,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
