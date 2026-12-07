@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -118,6 +119,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 enum class ChatRole {
@@ -132,8 +136,7 @@ data class AiChatMessage(
     val text: String,
     val attachments: List<AiAttachment> = emptyList(),
     val generatedMedia: List<AiGeneratedMedia> = emptyList(),
-    val thoughtText: String = "",
-    val toolCalls: List<ToolCallTrace> = emptyList(),
+    val thinkingSteps: List<ThinkingStep> = emptyList(),
     val toolStatus: String? = null,
     val modelLabel: String? = null,
     val thinkingLabel: String? = null,
@@ -165,6 +168,7 @@ fun AiChatScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val messages = remember { mutableStateListOf<AiChatMessage>() }
     val pendingAttachments = remember { mutableStateListOf<AiAttachment>() }
+    var currentSessionId by remember { mutableStateOf<String?>(null) }
     var previousInteractionId by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf("") }
     var isStreaming by remember { mutableStateOf(false) }
@@ -172,6 +176,10 @@ fun AiChatScreen(
     var nextMessageId by remember { mutableStateOf(1L) }
 
     var showAiSettings by remember { mutableStateOf(false) }
+    var openAddApiOnSettingsStart by remember { mutableStateOf(false) }
+
+    val hasApiAccess = activeAccount != null &&
+        (activeAccount.apiKey.isNotBlank() || activeAccount.providerType == AiProviderType.OPENAI_COMPATIBLE)
 
     var availableModels by remember(activeAccount?.id, activeAccount?.apiKey, activeAccount?.baseUrl) {
         mutableStateOf(
@@ -255,13 +263,18 @@ fun AiChatScreen(
     var thinkingMenuExpanded by remember { mutableStateOf(false) }
     var showImageFormatDialog by remember { mutableStateOf(false) }
     var showNewChatConfirm by remember { mutableStateOf(false) }
-    var showMissingKeyPopup by remember { mutableStateOf(false) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
+    var historySessions by remember { mutableStateOf<List<AiChatSession>>(emptyList()) }
     var localPickerRequest by remember { mutableStateOf<LocalPickerRequest?>(null) }
 
     if (showAiSettings) {
         AiSettingsScreen(
             currentDirectory = currentDirectory,
-            onBack = { showAiSettings = false },
+            openAddApiOnStart = openAddApiOnSettingsStart,
+            onBack = {
+                showAiSettings = false
+                openAddApiOnSettingsStart = false
+            },
             modifier = modifier,
         )
         return
@@ -283,12 +296,36 @@ fun AiChatScreen(
         }
     }
 
+    fun persistCurrentSession() {
+        val snapshot = messages.toList()
+        if (snapshot.isEmpty()) return
+        val sessionId = currentSessionId ?: UUID.randomUUID().toString().also { currentSessionId = it }
+        val firstUserText = snapshot.firstOrNull { it.role == ChatRole.USER }?.text?.trim().orEmpty()
+        val title = firstUserText
+            .lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            ?.take(48)
+            ?.ifBlank { "Chat" }
+            ?: "Bild-Chat"
+        AiChatHistoryStore.saveSession(
+            context = context,
+            session = AiChatSession(
+                id = sessionId,
+                title = title,
+                updatedAtMs = System.currentTimeMillis(),
+                previousInteractionId = previousInteractionId,
+                messages = snapshot,
+            ),
+        )
+    }
+
     fun startNewChat() {
         activeJob?.cancel()
         activeJob = null
         isStreaming = false
         messages.clear()
         pendingAttachments.clear()
+        currentSessionId = null
         previousInteractionId = null
     }
 
@@ -297,11 +334,12 @@ fun AiChatScreen(
         val attachmentsSnapshot = pendingAttachments.toList()
         if ((trimmed.isEmpty() && attachmentsSnapshot.isEmpty()) || isStreaming) return
 
-        val account = activeAccount
-        if (account == null || (account.apiKey.isBlank() && account.providerType != AiProviderType.OPENAI_COMPATIBLE)) {
-            showMissingKeyPopup = true
+        if (!hasApiAccess) {
+            openAddApiOnSettingsStart = true
+            showAiSettings = true
             return
         }
+        val account = activeAccount ?: return
 
         val usedModel = currentModelOption
         val usedThinking = currentThinkingOption
@@ -359,7 +397,14 @@ fun AiChatScreen(
                         val idx = messages.indexOfFirst { it.id == assistantId }
                         if (idx >= 0) {
                             val current = messages[idx]
-                            messages[idx] = current.copy(thoughtText = current.thoughtText + thoughtDelta)
+                            val steps = current.thinkingSteps.toMutableList()
+                            val last = steps.lastOrNull()
+                            if (last != null && last.type == ThinkingStepType.THOUGHT) {
+                                steps[steps.lastIndex] = last.copy(text = last.text + thoughtDelta)
+                            } else {
+                                steps.add(ThinkingStep(type = ThinkingStepType.THOUGHT, text = thoughtDelta))
+                            }
+                            messages[idx] = current.copy(thinkingSteps = steps)
                         }
                     },
                     onImageGenerated = { media ->
@@ -373,7 +418,13 @@ fun AiChatScreen(
                         val idx = messages.indexOfFirst { it.id == assistantId }
                         if (idx >= 0) {
                             val current = messages[idx]
-                            messages[idx] = current.copy(toolCalls = current.toolCalls + trace)
+                            val step = ThinkingStep(
+                                type = ThinkingStepType.TOOL_CALL,
+                                toolName = trace.name,
+                                toolArguments = trace.arguments,
+                                toolResultPreview = trace.resultPreview,
+                            )
+                            messages[idx] = current.copy(thinkingSteps = current.thinkingSteps + step)
                         }
                     },
                     onToolStatus = { status ->
@@ -399,6 +450,7 @@ fun AiChatScreen(
                         thinkingLabel = usedThinking?.label,
                     )
                 }
+                persistCurrentSession()
             }.onFailure { err ->
                 val idx = messages.indexOfFirst { it.id == assistantId }
                 if (idx >= 0) {
@@ -424,6 +476,7 @@ fun AiChatScreen(
                         )
                     }
                 }
+                persistCurrentSession()
             }
             isStreaming = false
             activeJob = null
@@ -647,12 +700,14 @@ fun AiChatScreen(
                                 onValueChange = { inputText = it },
                                 placeholder = {
                                     Text(
-                                        text = if (caps.supportsImageOutput) {
-                                            "Bild beschreiben oder bearbeiten…"
-                                        } else {
-                                            "Nachricht schreiben…"
+                                        text = when {
+                                            !hasApiAccess -> "API-Zugang in KI-Einstellungen hinzufügen…"
+                                            caps.supportsImageOutput -> "Bild beschreiben oder bearbeiten…"
+                                            else -> "Nachricht schreiben…"
                                         },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 },
                                 maxLines = 4,
@@ -939,9 +994,20 @@ fun AiChatScreen(
                     },
                 ),
                 CornerMenuItem(
+                    id = "history",
+                    label = "Chatverlauf",
+                    onClick = {
+                        historySessions = AiChatHistoryStore.loadSessions(context)
+                        showHistoryDialog = true
+                    },
+                ),
+                CornerMenuItem(
                     id = "ai_settings",
                     label = "KI-Einstellungen",
-                    onClick = { showAiSettings = true },
+                    onClick = {
+                        openAddApiOnSettingsStart = false
+                        showAiSettings = true
+                    },
                 ),
                 CornerMenuItem(
                     id = "settings",
@@ -963,21 +1029,72 @@ fun AiChatScreen(
         )
     }
 
-    if (showMissingKeyPopup) {
+    if (showHistoryDialog) {
+        val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.GERMAN) }
         MonolithDialog(
-            onDismissRequest = { showMissingKeyPopup = false },
-            title = "API-Zugang fehlt",
-            dismissLabel = "Abbrechen",
-            onDismissClick = { showMissingKeyPopup = false },
-            confirmLabel = "KI-Einstellungen öffnen",
-            onConfirmClick = {
-                showMissingKeyPopup = false
-                showAiSettings = true
+            onDismissRequest = { showHistoryDialog = false },
+            title = "Chatverlauf",
+            wide = true,
+            dismissLabel = if (historySessions.isNotEmpty()) "Alle löschen" else null,
+            onDismissClick = if (historySessions.isNotEmpty()) {
+                {
+                    AiChatHistoryStore.clearAll(context)
+                    historySessions = emptyList()
+                    startNewChat()
+                }
+            } else {
+                null
             },
+            confirmLabel = "Schließen",
+            onConfirmClick = { showHistoryDialog = false },
         ) {
-            Text(
-                "Für den KI-Chat wird ein aktiver API-Zugang benötigt. Möchtest du jetzt die KI-Einstellungen öffnen?",
-            )
+            if (historySessions.isEmpty()) {
+                Text(
+                    text = "Noch keine gespeicherten Chats vorhanden.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                historySessions.forEach { session ->
+                    val isCurrent = session.id == currentSessionId
+                    val msgCount = session.messages.size
+                    val msgLabel = if (msgCount == 1) "1 Nachricht" else "$msgCount Nachrichten"
+                    val timeLabel = dateFormat.format(Date(session.updatedAtMs))
+                    MonolithDialogOption(
+                        label = session.title,
+                        subtitle = "$timeLabel · $msgLabel",
+                        selected = isCurrent,
+                        onClick = {
+                            activeJob?.cancel()
+                            activeJob = null
+                            isStreaming = false
+                            messages.clear()
+                            messages.addAll(session.messages)
+                            pendingAttachments.clear()
+                            currentSessionId = session.id
+                            previousInteractionId = session.previousInteractionId
+                            nextMessageId = (session.messages.maxOfOrNull { it.id } ?: 0L) + 1L
+                            showHistoryDialog = false
+                        },
+                        trailing = {
+                            IconButton(
+                                onClick = {
+                                    AiChatHistoryStore.deleteSession(context, session.id)
+                                    historySessions = AiChatHistoryStore.loadSessions(context)
+                                    if (currentSessionId == session.id) {
+                                        startNewChat()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Chat löschen",
+                                )
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -1420,8 +1537,7 @@ private fun ChatBubble(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    var thoughtsExpanded by remember(message.id) { mutableStateOf(false) }
-    var toolsExpanded by remember(message.id) { mutableStateOf(false) }
+    var processExpanded by remember(message.id) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1484,29 +1600,36 @@ private fun ChatBubble(
                         }
                     }
 
-                    if (message.thoughtText.isNotBlank()) {
+                    if (message.thinkingSteps.isNotEmpty()) {
+                        val toolCount = message.thinkingSteps.count { it.type == ThinkingStepType.TOOL_CALL }
+                        val hasThought = message.thinkingSteps.any { it.type == ThinkingStepType.THOUGHT && it.text.isNotBlank() }
+                        val headerText = when {
+                            hasThought && toolCount > 0 -> "Denkprozess · $toolCount Tool${if (toolCount == 1) "" else "s"}"
+                            hasThought -> "Denkprozess"
+                            else -> "Tool-Aufrufe ($toolCount)"
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { thoughtsExpanded = !thoughtsExpanded }
+                                .clickable { processExpanded = !processExpanded }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Psychology,
+                                imageVector = if (hasThought) Icons.Outlined.Psychology else Icons.Outlined.Build,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = "Denkprozess",
+                                text = headerText,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f),
                             )
                             Icon(
-                                imageVector = if (thoughtsExpanded) {
+                                imageVector = if (processExpanded) {
                                     Icons.Outlined.ExpandLess
                                 } else {
                                     Icons.Outlined.ExpandMore
@@ -1516,81 +1639,67 @@ private fun ChatBubble(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
-                        AnimatedVisibility(visible = thoughtsExpanded) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                            ) {
-                                Text(
-                                    text = message.thoughtText.trim(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(8.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (message.toolCalls.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { toolsExpanded = !toolsExpanded }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Build,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "Tool-Aufrufe (${message.toolCalls.size})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector = if (toolsExpanded) {
-                                    Icons.Outlined.ExpandLess
-                                } else {
-                                    Icons.Outlined.ExpandMore
-                                },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        AnimatedVisibility(visible = toolsExpanded) {
+                        AnimatedVisibility(visible = processExpanded) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                message.toolCalls.forEach { trace ->
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Text(
-                                                text = "${trace.name}(${trace.arguments})",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = FontFamily.Monospace,
-                                                ),
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            Text(
-                                                text = trace.resultPreview,
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontFamily = FontFamily.Monospace,
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 4,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                message.thinkingSteps.forEach { step ->
+                                    when (step.type) {
+                                        ThinkingStepType.THOUGHT -> {
+                                            if (step.text.isNotBlank()) {
+                                                Surface(
+                                                    shape = MaterialTheme.shapes.small,
+                                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(
+                                                        text = step.text.trim(),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(8.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        ThinkingStepType.TOOL_CALL -> {
+                                            Surface(
+                                                shape = MaterialTheme.shapes.small,
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Build,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.secondary,
+                                                            modifier = Modifier.size(12.dp),
+                                                        )
+                                                        Text(
+                                                            text = "${step.toolName}(${step.toolArguments})",
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = FontFamily.Monospace,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                    if (step.toolResultPreview.isNotBlank()) {
+                                                        Text(
+                                                            text = step.toolResultPreview,
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontFamily = FontFamily.Monospace,
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 4,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

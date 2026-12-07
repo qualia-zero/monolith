@@ -108,4 +108,9 @@ object FolderHiddenPrefsStore {
         rules.forEach { (k, v) -> obj.put(k, v) }
         prefs(context).edit().putString(KEY_RULES_JSON, obj.toString()).apply()
     }
+
+    @Synchronized
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
 }

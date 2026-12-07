@@ -75,12 +75,13 @@ fun AiSettingsScreen(
     currentDirectory: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    openAddApiOnStart: Boolean = false,
 ) {
     val context = LocalContext.current
     AiSettingsStore.init(context)
     val aiSettings by AiSettingsStore.settings.collectAsState()
 
-    var showAccountDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember(openAddApiOnStart) { mutableStateOf(openAddApiOnStart) }
     var editingAccount by remember { mutableStateOf<AiProviderAccount?>(null) }
     var showEnvPreview by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
