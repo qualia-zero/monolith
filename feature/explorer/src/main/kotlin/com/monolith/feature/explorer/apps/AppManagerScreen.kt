@@ -56,7 +56,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,6 +115,7 @@ import com.monolith.core.ui.components.CornerMenuItem
 import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.monolithMenuBackdrop
+import com.monolith.core.ui.components.MonolithFilterChip
 import com.monolith.core.ui.components.MonolithRefreshIndicator
 import com.monolith.core.ui.components.monolithSelectedContainerColor
 import com.monolith.core.ui.haptics.MonolithHaptics
@@ -1001,14 +1001,14 @@ private fun FilterAndSortBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AppFilterTab.entries.forEach { tab ->
-            FilterChip(
+            MonolithFilterChip(
                 selected = selectedFilter == tab,
                 onClick = { onSelectFilter(tab) },
                 label = { Text(tab.label) },
             )
         }
         Box {
-            FilterChip(
+            MonolithFilterChip(
                 selected = false,
                 onClick = { onSortMenuExpandedChange(true) },
                 leadingIcon = {

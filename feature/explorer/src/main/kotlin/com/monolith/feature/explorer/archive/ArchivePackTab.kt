@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.monolith.core.ui.components.MonolithFilterChip
 import com.monolith.core.ui.components.MonolithSwitch
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import java.io.File
@@ -148,7 +148,7 @@ internal fun PackArchiveContent(
                 ) {
                     visibleChips.forEach { path ->
                         val f = File(path)
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = false,
                             shape = LocalMonolithButtonShape.current,
                             onClick = { onRemoveSource(path) },
@@ -244,7 +244,7 @@ internal fun PackArchiveContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ArchiveFormat.entries.filter { it.canCreate }.forEach { fmt ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = format == fmt,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { onFormatChange(fmt) },
@@ -262,7 +262,7 @@ internal fun PackArchiveContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ArchiveCompressionLevel.entries.forEach { level ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = compressionLevel == level,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { onCompressionChange(level) },
@@ -322,7 +322,7 @@ internal fun PackArchiveContent(
                                 ArchiveEncryptionMethod.AES_256,
                                 ArchiveEncryptionMethod.ZIP_STANDARD,
                             ).forEach { method ->
-                                FilterChip(
+                                MonolithFilterChip(
                                     selected = encryptionMethod == method,
                                     shape = LocalMonolithButtonShape.current,
                                     onClick = { onEncryptionMethodChange(method) },
@@ -445,14 +445,14 @@ internal fun PackArchiveContent(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         SplitVolumePreset.entries.filter { it.sizeBytes != null }.forEach { preset ->
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = !splitCustomSelected && splitPreset == preset,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = { onSplitPresetChange(preset) },
                                 label = { Text(preset.label) },
                             )
                         }
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = splitCustomSelected,
                             shape = LocalMonolithButtonShape.current,
                             onClick = onSelectCustomSplit,

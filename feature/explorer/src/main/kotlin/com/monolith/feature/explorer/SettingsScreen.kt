@@ -20,7 +20,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -138,7 +138,7 @@ fun SettingsScreen(
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = appSettings.themeMode == mode,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -282,7 +282,7 @@ fun SettingsScreen(
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ResumeMode.entries.forEach { mode ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = settings.resumeMode == mode,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {

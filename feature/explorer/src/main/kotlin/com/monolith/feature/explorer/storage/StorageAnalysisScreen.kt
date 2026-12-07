@@ -56,7 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -606,7 +606,7 @@ fun StorageAnalysisScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = activeVolumeRoot == defaultInternalPath,
                             shape = LocalMonolithButtonShape.current,
                             onClick = { switchVolume(defaultInternalPath) },
@@ -620,7 +620,7 @@ fun StorageAnalysisScreen(
                             label = { Text("Intern") },
                         )
                         externalVolumes.forEach { vol ->
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = activeVolumeRoot == vol.rootPath,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = { switchVolume(vol.rootPath) },
@@ -1710,7 +1710,7 @@ private fun FilesBreakdownTab(
                 } else {
                     filter.label
                 }
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeFilter == filter,
                     shape = LocalMonolithButtonShape.current,
                     onClick = { onFilterChange(filter) },
