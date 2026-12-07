@@ -728,7 +728,6 @@ fun AiChatScreen(
             availableModels.forEach { option ->
                 MonolithDialogOption(
                     label = option.label,
-                    subtitle = option.id,
                     selected = currentModelOption.id == option.id,
                     onClick = {
                         val preselectedLevel = option.defaultThinkingLevel

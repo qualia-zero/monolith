@@ -55,8 +55,12 @@ internal fun sortOrderChipLabel(sortBy: SortBy, sortOrder: SortOrder): String = 
     SortBy.NAME, SortBy.TYPE -> if (sortOrder == SortOrder.ASCENDING) "A → Z" else "Z → A"
 }
 
-internal fun sortOrderSubtitle(sortBy: SortBy, sortOrder: SortOrder): String =
-    "${sortOrderChipLabel(sortBy, sortOrder)}."
+internal fun sortOrderSubtitle(sortBy: SortBy, sortOrder: SortOrder): String = when (sortBy) {
+    SortBy.NAME, SortBy.TYPE ->
+        if (sortOrder == SortOrder.ASCENDING) "Aufsteigend (A → Z)." else "Absteigend (Z → A)."
+    SortBy.DATE_MODIFIED, SortBy.SIZE ->
+        "${sortOrderChipLabel(sortBy, sortOrder)}."
+}
 
 internal fun sortSummaryLabel(sortBy: SortBy, sortOrder: SortOrder): String {
     val shortOrder = when (sortBy) {
