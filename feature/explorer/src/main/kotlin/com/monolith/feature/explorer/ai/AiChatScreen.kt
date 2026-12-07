@@ -2,13 +2,9 @@ package com.monolith.feature.explorer.ai
 
 import android.content.Context
 import android.media.MediaScannerConnection
-import android.net.Uri
 import android.os.Environment
-import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -54,7 +50,6 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -235,11 +230,13 @@ fun AiChatScreen(
 
     val currentThinkingOption = remember(currentModelOption, aiSettings.thinkingLevel) {
         val levels = currentModelOption.capabilities.supportedThinkingLevels
-        val selectedId = aiSettings.thinkingLevel.trim()
-        if (selectedId.isEmpty() || levels.isEmpty()) {
+        if (levels.isEmpty()) {
             null
         } else {
+            val selectedId = aiSettings.thinkingLevel.trim()
             levels.firstOrNull { it.id == selectedId }
+                ?: currentModelOption.capabilities.defaultThinkingLevel
+                ?: levels.first()
         }
     }
 
@@ -249,7 +246,6 @@ fun AiChatScreen(
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var attachMenuExpanded by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
     var selectedModelFolder by remember { mutableStateOf<String?>(null) }
     var modelSearchQuery by remember { mutableStateOf("") }
@@ -258,18 +254,6 @@ fun AiChatScreen(
     var showNewChatConfirm by remember { mutableStateOf(false) }
     var showMissingKeyPopup by remember { mutableStateOf(false) }
     var localPickerRequest by remember { mutableStateOf<LocalPickerRequest?>(null) }
-
-    val systemDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            val imported = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri -> copyUriToAttachment(context, uri) }
-            }
-            pendingAttachments.addAll(imported)
-        }
-    }
 
     if (showAiSettings) {
         AiSettingsScreen(
@@ -537,7 +521,7 @@ fun AiChatScreen(
                                 val ratioLabel = aiSettings.imageAspectRatio.ifBlank { "Auto" }
                                 val sizeLabel = aiSettings.imageSize.ifBlank { "Standard" }
                                 MonolithFilterChip(
-                                    selected = aiSettings.imageAspectRatio.isNotBlank() || aiSettings.imageSize.isNotBlank(),
+                                    selected = false,
                                     shape = LocalMonolithButtonShape.current,
                                     onClick = { showImageFormatDialog = true },
                                     label = { Text("Bild: $ratioLabel · $sizeLabel") },
@@ -611,64 +595,35 @@ fun AiChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Box {
-                                IconButton(
-                                    onClick = { attachMenuExpanded = true },
-                                    enabled = !isStreaming,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = "Anhang hinzufügen",
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = attachMenuExpanded,
-                                    onDismissRequest = { attachMenuExpanded = false },
-                                ) {
-                                    if (caps.supportsAnyMediaInput) {
-                                        DropdownMenuItem(
-                                            text = { Text("Medien & Dokumente") },
-                                            onClick = {
-                                                attachMenuExpanded = false
-                                                val mimes = buildList {
-                                                    if (caps.supportsImageInput) add("image/*")
-                                                    if (caps.supportsDocumentInput) add("application/pdf")
-                                                    if (caps.supportsAudioInput) add("audio/*")
-                                                    if (caps.supportsVideoInput) add("video/*")
-                                                    add("text/*")
-                                                }.toTypedArray()
-                                                systemDocumentLauncher.launch(mimes)
-                                            },
-                                        )
-                                    } else {
-                                        DropdownMenuItem(
-                                            text = { Text("Textdatei wählen") },
-                                            onClick = {
-                                                attachMenuExpanded = false
-                                                systemDocumentLauncher.launch(arrayOf("text/*", "application/json", "application/xml"))
-                                            },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Datei aus Monolith") },
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            localPickerRequest = LocalPickerRequest(
-                                                mode = LocalPickerMode.FILES_AND_FOLDERS_MULTI,
-                                                title = "Dateien anhängen",
-                                                initialDirectory = currentDirectory.ifBlank {
-                                                    Environment.getExternalStorageDirectory().absolutePath
-                                                },
-                                                onConfirm = { paths ->
-                                                    val added = paths.mapNotNull { p ->
-                                                        attachmentFromLocalFile(File(p), caps)
-                                                    }
-                                                    pendingAttachments.addAll(added)
-                                                },
-                                            )
+                            IconButton(
+                                onClick = {
+                                    localPickerRequest = LocalPickerRequest(
+                                        mode = LocalPickerMode.FILES_AND_FOLDERS_MULTI,
+                                        title = "Dateien anhängen",
+                                        initialDirectory = currentDirectory.ifBlank {
+                                            Environment.getExternalStorageDirectory().absolutePath
+                                        },
+                                        onConfirm = { paths ->
+                                            val added = paths.mapNotNull { p ->
+                                                attachmentFromLocalFile(File(p), caps)
+                                            }
+                                            pendingAttachments.addAll(added)
+                                            if (added.size < paths.size) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        "Einige gewählte Dateien werden von diesem Modell nicht unterstützt.",
+                                                    )
+                                                }
+                                            }
                                         },
                                     )
-                                }
+                                },
+                                enabled = !isStreaming,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = "Dateien aus Monolith anhängen",
+                                )
                             }
 
                             TextField(
@@ -784,24 +739,12 @@ fun AiChatScreen(
                         }
                     }
 
-                    if (caps.supportedThinkingLevels.isNotEmpty()) {
+                    if (currentThinkingOption != null) {
                         Box {
-                            val isCustomThinking = currentThinkingOption != null
                             Surface(
                                 shape = LocalMonolithButtonShape.current,
-                                color = if (isCustomThinking) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isCustomThinking) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.clickable { thinkingMenuExpanded = true },
                             ) {
                                 Row(
@@ -810,24 +753,16 @@ fun AiChatScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = currentThinkingOption?.label ?: "Denkaufwand",
+                                        text = currentThinkingOption.label,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (isCustomThinking) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.ExpandMore,
                                         contentDescription = "Denkaufwand wählen",
                                         modifier = Modifier.size(18.dp),
-                                        tint = if (isCustomThinking) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -835,27 +770,49 @@ fun AiChatScreen(
                             DropdownMenu(
                                 expanded = thinkingMenuExpanded,
                                 onDismissRequest = { thinkingMenuExpanded = false },
+                                shape = CutCornerShape(10.dp),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                tonalElevation = 6.dp,
+                                shadowElevation = 10.dp,
                             ) {
                                 caps.supportedThinkingLevels.forEach { option ->
-                                    val isSelected = aiSettings.thinkingLevel == option.id
-                                    DropdownMenuItem(
-                                        text = {
+                                    val isSelected = currentThinkingOption.id == option.id
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Surface(
+                                            shape = CutCornerShape(8.dp),
+                                            color = if (isSelected) {
+                                                monolithSelectedDialogOptionColor()
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            border = if (isSelected) {
+                                                BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
+                                            } else {
+                                                null
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    thinkingMenuExpanded = false
+                                                    AiSettingsStore.update { it.copy(thinkingLevel = option.id) }
+                                                },
+                                        ) {
                                             Text(
                                                 text = option.label,
+                                                style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                                 color = if (isSelected) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {
                                                     MaterialTheme.colorScheme.onSurface
                                                 },
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             )
-                                        },
-                                        onClick = {
-                                            thinkingMenuExpanded = false
-                                            val next = if (isSelected) "" else option.id
-                                            AiSettingsStore.update { it.copy(thinkingLevel = next) }
-                                        },
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1164,7 +1121,12 @@ fun AiChatScreen(
                             subtitle = option.folder,
                             selected = currentModelOption.id == option.id,
                             onClick = {
-                                AiSettingsStore.update { it.copy(modelId = option.id, thinkingLevel = "") }
+                                AiSettingsStore.update {
+                                    it.copy(
+                                        modelId = option.id,
+                                        thinkingLevel = option.capabilities.defaultThinkingLevel?.id.orEmpty(),
+                                    )
+                                }
                                 showModelDialog = false
                                 selectedModelFolder = null
                                 modelSearchQuery = ""
@@ -1179,7 +1141,12 @@ fun AiChatScreen(
                             label = option.label,
                             selected = currentModelOption.id == option.id,
                             onClick = {
-                                AiSettingsStore.update { it.copy(modelId = option.id, thinkingLevel = "") }
+                                AiSettingsStore.update {
+                                    it.copy(
+                                        modelId = option.id,
+                                        thinkingLevel = option.capabilities.defaultThinkingLevel?.id.orEmpty(),
+                                    )
+                                }
                                 showModelDialog = false
                                 modelSearchQuery = ""
                             },
@@ -1725,39 +1692,6 @@ private fun ChatBubble(
             }
         }
     }
-}
-
-private fun copyUriToAttachment(
-    context: Context,
-    uri: Uri,
-): AiAttachment? {
-    val resolver = context.contentResolver
-    val rawName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0) else null
-    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "anhang"
-
-    val mime = resolver.getType(uri)
-        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(rawName.substringAfterLast('.', "").lowercase())
-        ?: "application/octet-stream"
-
-    val dir = File(context.cacheDir, "ai_attachments").apply { mkdirs() }
-    val target = File(dir, "${System.currentTimeMillis()}_${rawName.replace("/", "_")}")
-    val copied = runCatching {
-        resolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { out -> input.copyTo(out) }
-            true
-        } ?: false
-    }.getOrDefault(false)
-    if (!copied || !target.exists()) return null
-
-    return AiAttachment(
-        id = UUID.randomUUID().toString(),
-        fileName = rawName,
-        mimeType = mime,
-        kind = classifyAttachmentKind(mime, rawName),
-        localPath = target.absolutePath,
-        sizeBytes = target.length(),
-    )
 }
 
 private fun attachmentFromLocalFile(
