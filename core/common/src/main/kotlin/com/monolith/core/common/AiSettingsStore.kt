@@ -246,7 +246,7 @@ object AiSettingsStore {
         val temperature = if (sp.contains(KEY_TEMPERATURE)) sp.getFloat(KEY_TEMPERATURE, 0f) else null
         val topP = if (sp.contains(KEY_TOP_P)) sp.getFloat(KEY_TOP_P, 0f) else null
         val maxOutputTokens = if (sp.contains(KEY_MAX_OUTPUT_TOKENS)) {
-            sp.getInt(KEY_MAX_OUTPUT_TOKENS, 0).takeIf { it > 0 }
+            sp.getInt(KEY_MAX_OUTPUT_TOKENS, -1).takeIf { it >= 0 }
         } else {
             null
         }
@@ -307,7 +307,7 @@ object AiSettingsStore {
             editor.remove(KEY_TOP_P)
         }
         val maxTokens = value.maxOutputTokens
-        if (maxTokens != null && maxTokens > 0) {
+        if (maxTokens != null && maxTokens >= 0) {
             editor.putInt(KEY_MAX_OUTPUT_TOKENS, maxTokens)
         } else {
             editor.remove(KEY_MAX_OUTPUT_TOKENS)

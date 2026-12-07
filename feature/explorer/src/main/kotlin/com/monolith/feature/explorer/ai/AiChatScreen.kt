@@ -271,6 +271,7 @@ fun AiChatScreen(
         AiSettingsScreen(
             currentDirectory = currentDirectory,
             openAddApiOnStart = openAddApiOnSettingsStart,
+            activeModelCapabilities = currentModelOption.capabilities,
             onBack = {
                 showAiSettings = false
                 openAddApiOnSettingsStart = false

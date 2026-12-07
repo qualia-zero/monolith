@@ -12,8 +12,8 @@ android {
         applicationId = "com.monolith.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 48
-        versionName = "1.10.2"
+        versionCode = 49
+        versionName = "1.10.3"
 
         ndk {
             abiFilters += "arm64-v8a"

@@ -240,6 +240,10 @@ object GeminiAiProvider : AiProvider {
         val description: String = "",
         val supportedGenerationMethods: List<String> = emptyList(),
         val thinking: Boolean? = null,
+        val temperature: Float? = null,
+        val maxTemperature: Float? = null,
+        val topP: Float? = null,
+        val outputTokenLimit: Int? = null,
     )
 
     internal fun parseModelsResponse(pages: List<String>): List<AiModelOption> {
@@ -262,6 +266,22 @@ object GeminiAiProvider : AiProvider {
                     } else {
                         null
                     }
+                    val apiTemperature = if (obj.has("temperature") && !obj.isNull("temperature")) {
+                        obj.optDouble("temperature").toFloat()
+                    } else {
+                        null
+                    }
+                    val apiMaxTemperature = if (obj.has("maxTemperature") && !obj.isNull("maxTemperature")) {
+                        obj.optDouble("maxTemperature").toFloat()
+                    } else {
+                        null
+                    }
+                    val apiTopP = if (obj.has("topP") && !obj.isNull("topP")) {
+                        obj.optDouble("topP").toFloat()
+                    } else {
+                        null
+                    }
+                    val apiOutputLimit = obj.optInt("outputTokenLimit", 0).takeIf { it > 0 }
                     add(
                         RawModelDescriptor(
                             name = obj.optString("name").trim(),
@@ -270,6 +290,10 @@ object GeminiAiProvider : AiProvider {
                             description = obj.optString("description").trim(),
                             supportedGenerationMethods = methodList,
                             thinking = apiThinkingFlag,
+                            temperature = apiTemperature,
+                            maxTemperature = apiMaxTemperature,
+                            topP = apiTopP,
+                            outputTokenLimit = apiOutputLimit,
                         ),
                     )
                 }
@@ -298,7 +322,12 @@ object GeminiAiProvider : AiProvider {
             val displayName = formatModelDisplayName(id)
             val levels = resolveThinkingLevels(lowerId, item.thinking)
             val defaultLevelId = resolveDefaultThinkingLevelId(lowerId, levels)
-            val capabilities = resolveCapabilities(family, levels, defaultLevelId)
+            val capabilities = resolveCapabilities(family, levels, defaultLevelId).copy(
+                maxTemperature = item.maxTemperature ?: 2.0f,
+                defaultTemperature = item.temperature,
+                defaultTopP = item.topP,
+                defaultOutputTokenLimit = item.outputTokenLimit,
+            )
 
             byId.putIfAbsent(
                 id,
