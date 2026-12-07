@@ -22,6 +22,10 @@ class GeminiModelsParserTest {
                 displayName = "Gemini 4 Neon",
                 supportedGenerationMethods = listOf("generateContent"),
                 thinking = true,
+                temperature = 1.0f,
+                maxTemperature = 2.0f,
+                topP = 0.95f,
+                outputTokenLimit = 65536,
             ),
             RawModelDescriptor(
                 name = "models/gemini-embedding-001",
@@ -97,6 +101,9 @@ class GeminiModelsParserTest {
             neon.capabilities.supportedThinkingLevels.map { it.id },
         )
         assertEquals("high", neon.capabilities.defaultThinkingLevel?.id)
+        assertEquals(1.0f, neon.capabilities.defaultTemperature)
+        assertEquals(0.95f, neon.capabilities.defaultTopP)
+        assertEquals(65536, neon.capabilities.defaultOutputTokenLimit)
         assertTrue(neon.capabilities.supportsWebSearch)
         assertTrue(neon.capabilities.supportsCodeExecution)
         assertFalse(neon.capabilities.supportsImageOutput)

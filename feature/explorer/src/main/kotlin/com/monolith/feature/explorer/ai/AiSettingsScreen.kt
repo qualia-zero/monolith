@@ -4,14 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -40,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,8 +85,19 @@ fun AiSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     openAddApiOnStart: Boolean = false,
+    activeModelCapabilities: AiModelCapabilities = AiModelCapabilities(),
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val imeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (wasImeVisible && !imeVisible) {
+            focusManager.clearFocus()
+        }
+        wasImeVisible = imeVisible
+    }
+
     AiSettingsStore.init(context)
     val aiSettings by AiSettingsStore.settings.collectAsState()
 
@@ -120,6 +140,9 @@ fun AiSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { focusManager.clearFocus() })
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -213,12 +236,23 @@ fun AiSettingsScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                if (aiSettings.instructions.isNotBlank()) {
-                    TextButton(
-                        onClick = { AiSettingsStore.update { it.copy(instructions = "") } },
-                        shape = LocalMonolithButtonShape.current,
-                    ) {
-                        Text("Leeren")
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (aiSettings.instructions.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                AiSettingsStore.update { it.copy(instructions = "") }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.RestartAlt,
+                                contentDescription = "Leeren",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
@@ -226,24 +260,13 @@ fun AiSettingsScreen(
             OutlinedTextField(
                 value = aiSettings.instructions,
                 onValueChange = { text -> AiSettingsStore.update { it.copy(instructions = text) } },
-                label = { Text("Eigene Anweisungen") },
                 placeholder = { Text("Leer lassen für puren Chat ohne Vorgaben.") },
                 minLines = 3,
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            if (!aiSettings.readToolsEnabled) {
-                Text(
-                    text = if (aiSettings.instructions.isBlank()) {
-                        "Kein Systemprompt aktiv (purer Chat)."
-                    } else {
-                        "Es werden ausschließlich deine eigenen Anweisungen gesendet."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+            if (aiSettings.readToolsEnabled) {
                 val envPreview = remember(
                     currentDirectory,
                     aiSettings.readToolsEnabled,
@@ -257,45 +280,49 @@ fun AiSettingsScreen(
                         terminalEnabled = aiSettings.terminalEnabled,
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showEnvPreview = !showEnvPreview }
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Automatischer Werkzeug-Kontext",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Icon(
-                        imageVector = if (showEnvPreview) {
-                            Icons.Outlined.ExpandLess
-                        } else {
-                            Icons.Outlined.ExpandMore
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AnimatedVisibility(visible = showEnvPreview) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showEnvPreview = !showEnvPreview }
+                            .padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SelectionContainer {
-                            Text(
-                                text = envPreview,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            )
+                        Text(
+                            text = "Automatischer Werkzeug-Kontext",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(
+                            imageVector = if (showEnvPreview) {
+                                Icons.Outlined.ExpandLess
+                            } else {
+                                Icons.Outlined.ExpandMore
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AnimatedVisibility(visible = showEnvPreview) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                        ) {
+                            SelectionContainer {
+                                Text(
+                                    text = envPreview,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -370,74 +397,43 @@ fun AiSettingsScreen(
 
             // Temperatur
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Temperatur",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = aiSettings.temperature?.let {
-                                String.format(Locale.US, "%.2f", it)
-                            } ?: "API-Standard",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (aiSettings.temperature != null) {
-                            TextButton(
-                                onClick = { AiSettingsStore.update { it.copy(temperature = null) } },
-                                shape = LocalMonolithButtonShape.current,
-                            ) {
-                                Text("Standard")
-                            }
-                        }
-                    }
-                }
+                val defaultTempText = activeModelCapabilities.defaultTemperature?.let {
+                    "${String.format(Locale.US, "%.2f", it)} (API-Standard)"
+                } ?: "API-Standard"
+                ParameterHeaderRow(
+                    title = "Temperatur",
+                    valueText = aiSettings.temperature?.let {
+                        String.format(Locale.US, "%.2f", it)
+                    } ?: defaultTempText,
+                    isCustom = aiSettings.temperature != null,
+                    onReset = { AiSettingsStore.update { it.copy(temperature = null) } },
+                )
+                val maxTemp = activeModelCapabilities.maxTemperature.coerceAtLeast(1f)
                 Slider(
-                    value = (aiSettings.temperature ?: 1.0f).coerceIn(0f, 2f),
+                    value = (aiSettings.temperature ?: activeModelCapabilities.defaultTemperature ?: 1.0f).coerceIn(0f, maxTemp),
                     onValueChange = { raw ->
                         val rounded = (raw * 20f).roundToInt() / 20f
                         AiSettingsStore.update { it.copy(temperature = rounded) }
                     },
-                    valueRange = 0f..2f,
+                    valueRange = 0f..maxTemp,
                 )
             }
 
             // Top-P
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Top-P",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = aiSettings.topP?.let {
-                                String.format(Locale.US, "%.2f", it)
-                            } ?: "API-Standard",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (aiSettings.topP != null) {
-                            TextButton(
-                                onClick = { AiSettingsStore.update { it.copy(topP = null) } },
-                                shape = LocalMonolithButtonShape.current,
-                            ) {
-                                Text("Standard")
-                            }
-                        }
-                    }
-                }
+                val defaultTopPText = activeModelCapabilities.defaultTopP?.let {
+                    "${String.format(Locale.US, "%.2f", it)} (API-Standard)"
+                } ?: "API-Standard"
+                ParameterHeaderRow(
+                    title = "Top-P",
+                    valueText = aiSettings.topP?.let {
+                        String.format(Locale.US, "%.2f", it)
+                    } ?: defaultTopPText,
+                    isCustom = aiSettings.topP != null,
+                    onReset = { AiSettingsStore.update { it.copy(topP = null) } },
+                )
                 Slider(
-                    value = (aiSettings.topP ?: 0.95f).coerceIn(0f, 1f),
+                    value = (aiSettings.topP ?: activeModelCapabilities.defaultTopP ?: 0.95f).coerceIn(0f, 1f),
                     onValueChange = { raw ->
                         val rounded = (raw * 20f).roundToInt() / 20f
                         AiSettingsStore.update { it.copy(topP = rounded) }
@@ -446,20 +442,34 @@ fun AiSettingsScreen(
                 )
             }
 
-            OutlinedTextField(
-                value = maxTokensDraft,
-                onValueChange = { raw ->
-                    val digitsOnly = raw.filter { it.isDigit() }
-                    maxTokensDraft = digitsOnly
-                    val parsed = digitsOnly.toIntOrNull()?.takeIf { it > 0 }
-                    AiSettingsStore.update { it.copy(maxOutputTokens = parsed) }
-                },
-                label = { Text("Maximale Ausgabe-Tokens") },
-                placeholder = { Text("API-Standard (leer)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ParameterHeaderRow(
+                    title = "Maximale Ausgabe-Tokens",
+                    valueText = null,
+                    isCustom = aiSettings.maxOutputTokens != null,
+                    onReset = {
+                        maxTokensDraft = ""
+                        AiSettingsStore.update { it.copy(maxOutputTokens = null) }
+                    },
+                )
+                val tokenPlaceholder = activeModelCapabilities.defaultOutputTokenLimit?.let {
+                    "$it (API-Standard)"
+                } ?: "API-Standard"
+                OutlinedTextField(
+                    value = maxTokensDraft,
+                    onValueChange = { raw ->
+                        val digitsOnly = raw.filter { it.isDigit() }
+                        maxTokensDraft = digitsOnly
+                        val parsed = digitsOnly.toIntOrNull()?.takeIf { it >= 0 }
+                        AiSettingsStore.update { it.copy(maxOutputTokens = parsed) }
+                    },
+                    placeholder = { Text(tokenPlaceholder) },
+                    supportingText = { Text("Leer = API-Standard; 0 = unbegrenzt.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             AiSwitchRow(
                 title = "Serverseitiger Verlauf",
@@ -622,6 +632,55 @@ private fun AccountEditorDialog(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun ParameterHeaderRow(
+    title: String,
+    valueText: String?,
+    isCustom: Boolean,
+    onReset: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!valueText.isNullOrBlank()) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isCustom) {
+                IconButton(onClick = onReset) {
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = "Zurücksetzen",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }

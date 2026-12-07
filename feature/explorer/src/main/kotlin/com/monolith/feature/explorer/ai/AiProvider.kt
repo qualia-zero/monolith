@@ -41,6 +41,9 @@ data class AiModelCapabilities(
     val supportedImageSizes: List<String> = emptyList(),
     val supportsServerSideHistory: Boolean = false,
     val maxTemperature: Float = 2.0f,
+    val defaultTemperature: Float? = null,
+    val defaultTopP: Float? = null,
+    val defaultOutputTokenLimit: Int? = null,
 ) {
     val supportsAnyMediaInput: Boolean
         get() = supportsImageInput || supportsDocumentInput || supportsAudioInput || supportsVideoInput

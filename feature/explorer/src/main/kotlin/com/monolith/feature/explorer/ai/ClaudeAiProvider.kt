@@ -23,7 +23,7 @@ object ClaudeAiProvider : AiProvider {
 
     private const val ANTHROPIC_VERSION = "2023-06-01"
     private const val MAX_TOOL_ROUNDS = 6
-    private const val DEFAULT_MAX_TOKENS = 4096
+    private const val DEFAULT_MAX_TOKENS = 8_192
     private const val TEXT_ATTACHMENT_MAX_CHARS = 32_000
 
     private val modelsCache = ConcurrentHashMap<String, List<AiModelOption>>()
@@ -51,6 +51,7 @@ object ClaudeAiProvider : AiProvider {
         },
         supportsServerSideHistory = false,
         maxTemperature = 1.0f,
+        defaultOutputTokenLimit = DEFAULT_MAX_TOKENS,
     )
 
     private val FALLBACK_MODELS = listOf(
