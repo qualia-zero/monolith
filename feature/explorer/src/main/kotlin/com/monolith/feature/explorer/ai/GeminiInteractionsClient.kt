@@ -13,6 +13,14 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
+enum class GeminiModelFamily(val label: String) {
+    GEMINI("Gemini"),
+    GEMMA("Gemma"),
+    NANO_BANANA("Nano Banana"),
+    AUDIO_SPEECH("Audio & Sprache"),
+    OTHER("Sonstige"),
+}
+
 data class ThinkingLevelOption(
     val id: String,
     val label: String,
@@ -22,6 +30,7 @@ data class GeminiModelOption(
     val id: String,
     val label: String,
     val description: String = "",
+    val family: GeminiModelFamily = GeminiModelFamily.GEMINI,
     val supportedThinkingLevels: List<ThinkingLevelOption> = emptyList(),
 ) {
     /** One level above the smallest supported level, or empty if thinking is unsupported. */
@@ -144,20 +153,22 @@ object GeminiInteractionsClient {
         ),
     )
 
-    private val NON_CHAT_MODEL_MARKERS = listOf(
+    private val EXCLUDED_MODEL_MARKERS = listOf(
         "embedding",
-        "tts",
-        "image",
-        "live",
-        "native-audio",
-        "audio",
+        "aqa",
+        "tuning",
+    )
+
+    private val GEMINI_OTHER_SPECIALIZED_MARKERS = listOf(
         "robotics",
         "computer-use",
         "omni",
         "decision",
         "vision",
-        "aqa",
-        "tuning",
+        "deep-research",
+        "veo",
+        "lyria",
+        "genie",
         "learnlm",
     )
 
@@ -283,8 +294,8 @@ object GeminiInteractionsClient {
             val id = item.name.removePrefix("models/").ifBlank { item.baseModelId }
             if (id.isBlank()) continue
             val lowerId = id.lowercase()
-            if (!lowerId.startsWith("gemini-")) continue
-            if (NON_CHAT_MODEL_MARKERS.any { lowerId.contains(it) }) continue
+            val lowerDisplay = item.displayName.lowercase()
+            if (EXCLUDED_MODEL_MARKERS.any { lowerId.contains(it) }) continue
 
             if (item.supportedGenerationMethods.isNotEmpty()) {
                 val supportsChat = item.supportedGenerationMethods.any {
@@ -293,7 +304,8 @@ object GeminiInteractionsClient {
                 if (!supportsChat) continue
             }
 
-            val displayName = item.displayName.trim().ifBlank { formatModelDisplayName(id) }
+            val family = classifyModelFamily(lowerId, lowerDisplay)
+            val displayName = formatModelDisplayName(id)
             val levels = resolveThinkingLevels(lowerId, item.thinking)
 
             byId.putIfAbsent(
@@ -302,16 +314,39 @@ object GeminiInteractionsClient {
                     id = id,
                     label = displayName,
                     description = item.description.trim(),
+                    family = family,
                     supportedThinkingLevels = levels,
                 ),
             )
         }
 
         return byId.values.sortedWith(
-            compareByDescending<GeminiModelOption> { modelVersionRank(it.id) }
+            compareBy<GeminiModelOption> { it.family.ordinal }
+                .thenByDescending { modelVersionRank(it.id) }
                 .thenBy { if (DATED_OR_PREVIEW_REGEX.containsMatchIn(it.id.lowercase())) 1 else 0 }
                 .thenBy { it.label.lowercase() },
         )
+    }
+
+    internal fun classifyModelFamily(
+        lowerId: String,
+        lowerDisplay: String,
+    ): GeminiModelFamily = when {
+        lowerId.startsWith("gemma") || lowerDisplay.startsWith("gemma") ->
+            GeminiModelFamily.GEMMA
+        lowerId.contains("banana") ||
+            lowerDisplay.contains("banana") ||
+            lowerId.contains("image") ||
+            lowerId.contains("imagen") ->
+            GeminiModelFamily.NANO_BANANA
+        lowerId.contains("tts") ||
+            lowerId.contains("audio") ||
+            lowerId.contains("live") ->
+            GeminiModelFamily.AUDIO_SPEECH
+        GEMINI_VERSION_REGEX.containsMatchIn(lowerId) &&
+            GEMINI_OTHER_SPECIALIZED_MARKERS.none { lowerId.contains(it) } ->
+            GeminiModelFamily.GEMINI
+        else -> GeminiModelFamily.OTHER
     }
 
     internal fun resolveThinkingLevels(
@@ -356,8 +391,16 @@ object GeminiInteractionsClient {
         return id.split('-')
             .filter { it.isNotBlank() }
             .joinToString(" ") { part ->
-                part.replaceFirstChar { ch ->
-                    if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+                val lower = part.lowercase()
+                when {
+                    lower == "tts" -> "TTS"
+                    lower == "it" -> "IT"
+                    lower == "er" -> "ER"
+                    lower == "qa" -> "QA"
+                    lower.matches(Regex("""^\d+[bm]$""")) -> lower.uppercase()
+                    else -> part.replaceFirstChar { ch ->
+                        if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+                    }
                 }
             }
     }
