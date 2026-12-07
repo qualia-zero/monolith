@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -88,7 +88,7 @@ fun TransferProgressDialog(
                 activeTasks.forEachIndexed { index, task ->
                     val queued = task.currentFileName == "In Warteschlange…"
                     val chipLabel = if (queued) "#${index + 1} (Warteschlange)" else "#${index + 1}"
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = task.taskId == progress.taskId,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { onSelectTask(task.taskId) },

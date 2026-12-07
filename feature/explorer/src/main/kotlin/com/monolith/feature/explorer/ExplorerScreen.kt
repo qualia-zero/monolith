@@ -66,7 +66,6 @@ import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -134,6 +133,7 @@ import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.monolithMenuBackdrop
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
+import com.monolith.core.ui.components.MonolithFilterChip
 import com.monolith.core.ui.components.MonolithLoadingSpinner
 import com.monolith.core.ui.components.MonolithRefreshIndicator
 import com.monolith.core.ui.components.monolithSelectedRow
@@ -810,7 +810,7 @@ fun ExplorerScreen(
                 if (isInsideSubfolder) {
                     if (activeLocation == LocationType.LOCAL) {
                         val rootChipLabel = activeExternalVolume?.name ?: "Intern"
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = false,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -832,7 +832,7 @@ fun ExplorerScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = idx == segments.lastIndex,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -845,7 +845,7 @@ fun ExplorerScreen(
                         }
                     } else if (activeLocation == LocationType.SMB) {
                         val rootLabel = activeSmbServer?.effectiveDisplayName() ?: "SMB"
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = false,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -863,7 +863,7 @@ fun ExplorerScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = idx == subStack.lastIndex,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -876,7 +876,7 @@ fun ExplorerScreen(
                         }
                     } else {
                         val rootLabel = signedInEmail?.substringBefore('@') ?: "Google Drive"
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = false,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -894,7 +894,7 @@ fun ExplorerScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = idx == subStack.lastIndex,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -907,7 +907,7 @@ fun ExplorerScreen(
                         }
                     }
                 } else {
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeLocation == LocationType.LOCAL && activeLocalRootPath == rootPath,
                     shape = LocalMonolithButtonShape.current,
                     onClick = {
@@ -920,7 +920,7 @@ fun ExplorerScreen(
                     label = { Text("Intern") },
                 )
                 externalVolumes.forEach { volume ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = activeLocation == LocationType.LOCAL && activeLocalRootPath == volume.rootPath,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -1018,7 +1018,7 @@ fun ExplorerScreen(
                                     )
                                 },
                         ) {
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = activeLocation == LocationType.GOOGLE_DRIVE && signedInEmail == email,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -1126,7 +1126,7 @@ fun ExplorerScreen(
                                     )
                                 },
                         ) {
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = activeLocation == LocationType.SMB && activeSmbServerId == server.id,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -1152,7 +1152,7 @@ fun ExplorerScreen(
                         }
                     }
                 }
-                FilterChip(
+                MonolithFilterChip(
                     selected = false,
                     shape = LocalMonolithButtonShape.current,
                     onClick = {
@@ -1737,7 +1737,7 @@ fun ExplorerScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 directionChoices.forEach { orderOption ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = sortOrder == orderOption,
                         onClick = {
                             AppSettingsStore.update { it.copy(explorerSortOrder = orderOption) }

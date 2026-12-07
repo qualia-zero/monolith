@@ -1,7 +1,10 @@
 package com.monolith.core.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableChipElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -9,7 +12,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
+import com.monolith.core.ui.theme.LocalMonolithButtonShape
 
 @Composable
 fun monolithSelectedContainerColor(): Color =
@@ -18,6 +23,53 @@ fun monolithSelectedContainerColor(): Color =
 @Composable
 fun monolithSelectedDialogOptionColor(): Color =
     MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+
+/**
+ * High-contrast FilterChip that keeps a visible border on both selected and
+ * unselected states, using solid primary fill for selected chips so the active
+ * choice is always unmistakable across all Monolith themes.
+ */
+@Composable
+fun MonolithFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    shape: Shape = LocalMonolithButtonShape.current,
+    elevation: SelectableChipElevation? = FilterChipDefaults.filterChipElevation(),
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = modifier,
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        shape = shape,
+        elevation = elevation,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color.Transparent,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+            selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.outline,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp,
+        ),
+    )
+}
 
 /**
  * Highlights a selected list row with a primary-tinted background,

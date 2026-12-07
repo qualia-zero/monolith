@@ -25,7 +25,7 @@ import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -369,7 +369,7 @@ fun LocalPathPickerDialog(
             if (isInsideSubfolder) {
                 if (activeDriveEmail != null) {
                     val accountLabel = activeDriveEmail?.substringBefore('@') ?: "Google Drive"
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = false,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -386,7 +386,7 @@ fun LocalPathPickerDialog(
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = idx == subStack.lastIndex,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -398,7 +398,7 @@ fun LocalPathPickerDialog(
                     }
                 } else if (activeSmbServer != null) {
                     val serverLabel = activeSmbServer?.effectiveDisplayName() ?: "SMB"
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = false,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -415,7 +415,7 @@ fun LocalPathPickerDialog(
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = idx == subStack.lastIndex,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -427,7 +427,7 @@ fun LocalPathPickerDialog(
                     }
                 } else {
                     val rootChipLabel = externalVolumes.firstOrNull { it.rootPath == activeRoot }?.name ?: "Intern"
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = false,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -443,7 +443,7 @@ fun LocalPathPickerDialog(
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = index == localBreadcrumbs.lastIndex,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {
@@ -455,7 +455,7 @@ fun LocalPathPickerDialog(
                     }
                 }
             } else {
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeDriveEmail == null && activeSmbServer == null && activeRoot == defaultRootDir,
                     shape = LocalMonolithButtonShape.current,
                     onClick = {
@@ -470,7 +470,7 @@ fun LocalPathPickerDialog(
                     label = { Text("Intern") },
                 )
                 externalVolumes.forEach { vol ->
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = activeDriveEmail == null && activeSmbServer == null && activeRoot == vol.rootPath,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -487,7 +487,7 @@ fun LocalPathPickerDialog(
                 }
                 signedInAccounts.forEach { email ->
                     val accountLabel = email.substringBefore('@')
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = activeDriveEmail == email,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -503,7 +503,7 @@ fun LocalPathPickerDialog(
                 }
                 smbServers.forEach { server ->
                     val serverLabel = server.effectiveDisplayName()
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = activeSmbServer?.id == server.id,
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
@@ -529,7 +529,7 @@ fun LocalPathPickerDialog(
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (request.mode == LocalPickerMode.SINGLE_FILE && request.archiveHighlight) {
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = archivesOnlyFilter,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { archivesOnlyFilter = !archivesOnlyFilter },

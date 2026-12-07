@@ -30,7 +30,7 @@ import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -680,7 +680,7 @@ fun ArchiveToolScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ArchiveToolMode.entries.forEach { mode ->
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = state.activeMode == mode,
                             shape = LocalMonolithButtonShape.current,
                             onClick = {

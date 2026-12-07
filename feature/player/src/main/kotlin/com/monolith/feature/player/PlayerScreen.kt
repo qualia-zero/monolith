@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -706,7 +706,7 @@ private fun PlayerSettingsSheetContent(
             ) {
                 PlaybackSpeeds.forEach { speed ->
                     val selected = kotlin.math.abs(state.speed - speed) < 0.01f
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = selected,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { MpvEngine.setSpeed(speed) },
@@ -731,7 +731,7 @@ private fun PlayerSettingsSheetContent(
                 ) {
                     audioTracks.forEach { track ->
                         val label = buildTrackLabel(track.id, track.title, track.language)
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = track.isSelected,
                             shape = LocalMonolithButtonShape.current,
                             onClick = { MpvEngine.selectAudioTrack(track.id) },
@@ -756,7 +756,7 @@ private fun PlayerSettingsSheetContent(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val noneSelected = subtitleTracks.none { it.isSelected }
-                    FilterChip(
+                    MonolithFilterChip(
                         selected = noneSelected,
                         shape = LocalMonolithButtonShape.current,
                         onClick = { MpvEngine.selectSubtitleTrack(-1) },
@@ -764,7 +764,7 @@ private fun PlayerSettingsSheetContent(
                     )
                     subtitleTracks.forEach { track ->
                         val label = buildTrackLabel(track.id, track.title, track.language)
-                        FilterChip(
+                        MonolithFilterChip(
                             selected = track.isSelected,
                             shape = LocalMonolithButtonShape.current,
                             onClick = { MpvEngine.selectSubtitleTrack(track.id) },

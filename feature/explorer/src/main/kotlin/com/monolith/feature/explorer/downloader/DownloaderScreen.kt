@@ -56,7 +56,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -582,7 +582,7 @@ private fun DownloaderInputCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeMode == DownloadMode.VIDEO,
                     shape = LocalMonolithButtonShape.current,
                     onClick = { onModeSelect(DownloadMode.VIDEO) },
@@ -595,7 +595,7 @@ private fun DownloaderInputCard(
                     },
                     label = { Text(DownloadMode.VIDEO.label) },
                 )
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeMode == DownloadMode.AUDIO,
                     shape = LocalMonolithButtonShape.current,
                     onClick = { onModeSelect(DownloadMode.AUDIO) },
@@ -1207,7 +1207,7 @@ private fun DownloaderSettingsSubscreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         VIDEO_HEIGHT_OPTIONS.forEach { heightOpt ->
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = settings.videoMaxHeight == heightOpt,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -1278,7 +1278,7 @@ private fun DownloaderSettingsSubscreen(
                             ) {
                                 SPONSORBLOCK_CATEGORIES.forEach { cat ->
                                     val selected = cat.id in settings.sponsorBlockCategories
-                                    FilterChip(
+                                    MonolithFilterChip(
                                         selected = selected,
                                         shape = LocalMonolithButtonShape.current,
                                         onClick = {
@@ -1496,7 +1496,7 @@ private fun DownloaderSettingsSubscreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         OUTPUT_TEMPLATE_PRESETS.forEach { (presetTemplate, label) ->
-                            FilterChip(
+                            MonolithFilterChip(
                                 selected = settings.outputTemplate.trim() == presetTemplate,
                                 shape = LocalMonolithButtonShape.current,
                                 onClick = {
@@ -1749,7 +1749,7 @@ private fun TargetDirectoryPickerDialog(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(
+            MonolithFilterChip(
                 selected = activeRoot == defaultRootDir,
                 shape = LocalMonolithButtonShape.current,
                 onClick = {
@@ -1767,7 +1767,7 @@ private fun TargetDirectoryPickerDialog(
                 label = { Text("Intern") },
             )
             externalVolumes.forEach { vol ->
-                FilterChip(
+                MonolithFilterChip(
                     selected = activeRoot == vol.rootPath,
                     shape = LocalMonolithButtonShape.current,
                     onClick = {
