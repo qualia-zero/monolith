@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.MimeNormalizer
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleTransferIntent(intent)
         AppSettingsStore.init(applicationContext)
+        AiSettingsStore.init(applicationContext)
         DefaultAppsStore.init(applicationContext)
         MpvEngine.bearerTokenProvider = { _ ->
             runBlocking { GoogleDriveAuthManager.getAccessToken(applicationContext) }
@@ -686,6 +688,9 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = {
                                 settingsReturnDestination = MainDestination.AI_CHAT
                                 activeDestination = MainDestination.SETTINGS
+                            },
+                            onOpenImage = { path ->
+                                ImageViewerActivity.launch(this@MainActivity, path)
                             },
                         )
                     }

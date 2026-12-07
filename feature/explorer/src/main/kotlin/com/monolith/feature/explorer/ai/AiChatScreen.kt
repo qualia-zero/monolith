@@ -1,17 +1,19 @@
 package com.monolith.feature.explorer.ai
 
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,12 +35,15 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
@@ -45,23 +51,16 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ViewInAr
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,14 +81,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -98,17 +93,18 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import com.monolith.core.common.AppSettingsStore
+import coil.compose.AsyncImage
+import com.monolith.core.common.AiSettingsStore
+import com.monolith.core.model.AiProviderAccount
+import com.monolith.core.model.AiProviderType
 import com.monolith.core.model.ThemeMode
 import com.monolith.core.ui.components.CornerMenuItem
 import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
+import com.monolith.core.ui.components.MonolithFilterChip
 import com.monolith.core.ui.components.monolithMenuBackdrop
 import com.monolith.core.ui.components.monolithSelectedDialogOptionColor
 import com.monolith.core.ui.haptics.MonolithHaptics
@@ -116,11 +112,15 @@ import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
 import com.monolith.feature.explorer.MonolithToolDestination
 import com.monolith.feature.explorer.MonolithToolStarMenu
+import com.monolith.feature.explorer.archive.LocalPathPickerDialog
+import com.monolith.feature.explorer.archive.LocalPickerMode
+import com.monolith.feature.explorer.archive.LocalPickerRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 enum class ChatRole {
     USER,
@@ -132,6 +132,8 @@ data class AiChatMessage(
     val id: Long,
     val role: ChatRole,
     val text: String,
+    val attachments: List<AiAttachment> = emptyList(),
+    val generatedMedia: List<AiGeneratedMedia> = emptyList(),
     val thoughtText: String = "",
     val toolCalls: List<ToolCallTrace> = emptyList(),
     val toolStatus: String? = null,
@@ -149,43 +151,50 @@ fun AiChatScreen(
     onOpenDownloader: () -> Unit = {},
     onSelectApps: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenImage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    AppSettingsStore.init(context)
-    val appSettings by AppSettingsStore.settings.collectAsState()
-    val apiKey = appSettings.activeGeminiApiKey.trim()
+    AiSettingsStore.init(context)
+    val aiSettings by AiSettingsStore.settings.collectAsState()
+    val activeAccount = aiSettings.activeAccount
+    val activeProviderType = activeAccount?.providerType ?: AiProviderType.GEMINI
+    val activeProvider = remember(activeProviderType) { AiProviderRegistry.forType(activeProviderType) }
 
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val messages = remember { mutableStateListOf<AiChatMessage>() }
+    val pendingAttachments = remember { mutableStateListOf<AiAttachment>() }
     var previousInteractionId by remember { mutableStateOf<String?>(null) }
     var inputText by remember { mutableStateOf("") }
     var isStreaming by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var nextMessageId by remember { mutableStateOf(1L) }
 
-    var availableModels by remember(apiKey) {
+    var showAiSettings by remember { mutableStateOf(false) }
+
+    var availableModels by remember(activeAccount?.id, activeAccount?.apiKey, activeAccount?.baseUrl) {
         mutableStateOf(
-            GeminiInteractionsClient.getCachedModels(apiKey)
-                ?: GeminiInteractionsClient.FALLBACK_GEMINI_MODELS,
+            activeAccount?.let { activeProvider.getCachedModels(it) }
+                ?: activeProvider.fallbackModels(),
         )
     }
     var isLoadingModels by remember { mutableStateOf(false) }
     var modelsLoadError by remember { mutableStateOf<String?>(null) }
 
     fun refreshModels(forceRefresh: Boolean) {
-        if (apiKey.isBlank()) {
-            availableModels = GeminiInteractionsClient.FALLBACK_GEMINI_MODELS
+        val acc = activeAccount
+        if (acc == null || (acc.apiKey.isBlank() && acc.providerType != AiProviderType.OPENAI_COMPATIBLE)) {
+            availableModels = activeProvider.fallbackModels()
             modelsLoadError = null
             return
         }
         scope.launch {
             isLoadingModels = true
             modelsLoadError = null
-            GeminiInteractionsClient.fetchAvailableModels(apiKey, forceRefresh = forceRefresh)
+            activeProvider.fetchModels(acc, forceRefresh = forceRefresh)
                 .onSuccess { fetched ->
                     if (fetched.isNotEmpty()) {
                         availableModels = fetched
@@ -198,31 +207,36 @@ fun AiChatScreen(
         }
     }
 
-    LaunchedEffect(apiKey) {
+    LaunchedEffect(activeAccount?.id, activeAccount?.apiKey, activeAccount?.baseUrl) {
         refreshModels(forceRefresh = false)
     }
 
-    val currentModelOption = remember(availableModels, appSettings.aiModelId) {
-        availableModels.firstOrNull { it.id == appSettings.aiModelId }
-            ?: GeminiInteractionsClient.FALLBACK_GEMINI_MODELS.firstOrNull { it.id == appSettings.aiModelId }
-            ?: GeminiModelOption(
-                id = appSettings.aiModelId,
-                label = appSettings.aiModelId,
-                supportedThinkingLevels = GeminiInteractionsClient.resolveThinkingLevels(
-                    appSettings.aiModelId.lowercase(),
-                    apiThinkingFlag = null,
-                ),
-            ).takeIf { appSettings.aiModelId.isNotBlank() }
+    val currentModelOption = remember(availableModels, aiSettings.modelId, activeProviderType) {
+        availableModels.firstOrNull { it.id == aiSettings.modelId }
+            ?: activeProvider.fallbackModels().firstOrNull { it.id == aiSettings.modelId }
+            ?: AiModelOption(
+                id = aiSettings.modelId,
+                label = aiSettings.modelId,
+                providerType = activeProviderType,
+                capabilities = if (activeProviderType == AiProviderType.GEMINI) {
+                    GeminiAiProvider.resolveCapabilities(
+                        GeminiAiProvider.classifyModelFamily(aiSettings.modelId.lowercase(), ""),
+                        GeminiAiProvider.resolveThinkingLevels(aiSettings.modelId.lowercase(), null),
+                    )
+                } else {
+                    AiModelCapabilities()
+                },
+            ).takeIf { aiSettings.modelId.isNotBlank() }
             ?: availableModels.first()
     }
-    val currentThinkingOption = remember(currentModelOption, appSettings.aiThinkingLevel) {
-        val levels = currentModelOption.supportedThinkingLevels
-        if (levels.isEmpty()) {
+
+    val currentThinkingOption = remember(currentModelOption, aiSettings.thinkingLevel) {
+        val levels = currentModelOption.capabilities.supportedThinkingLevels
+        val selectedId = aiSettings.thinkingLevel.trim()
+        if (selectedId.isEmpty() || levels.isEmpty()) {
             null
         } else {
-            levels.firstOrNull { it.id == appSettings.aiThinkingLevel }
-                ?: levels.firstOrNull { it.id == currentModelOption.defaultThinkingLevel }
-                ?: levels.first()
+            levels.firstOrNull { it.id == selectedId }
         }
     }
 
@@ -232,13 +246,35 @@ fun AiChatScreen(
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var menuExpanded by remember { mutableStateOf(false) }
+    var attachMenuExpanded by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
-    var selectedModelFamily by remember { mutableStateOf<GeminiModelFamily?>(null) }
+    var selectedModelFamily by remember { mutableStateOf<AiModelFamily?>(null) }
     var showThinkingDialog by remember { mutableStateOf(false) }
-    var showSystemPromptDialog by remember { mutableStateOf(false) }
+    var showImageFormatDialog by remember { mutableStateOf(false) }
     var showNewChatConfirm by remember { mutableStateOf(false) }
     var showMissingKeyPopup by remember { mutableStateOf(false) }
-    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var localPickerRequest by remember { mutableStateOf<LocalPickerRequest?>(null) }
+
+    val systemDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri -> copyUriToAttachment(context, uri) }
+            }
+            pendingAttachments.addAll(imported)
+        }
+    }
+
+    if (showAiSettings) {
+        AiSettingsScreen(
+            currentDirectory = currentDirectory,
+            onBack = { showAiSettings = false },
+            modifier = modifier,
+        )
+        return
+    }
 
     BackHandler(enabled = starMenuExpanded || menuExpanded) {
         starMenuExpanded = false
@@ -250,7 +286,7 @@ fun AiChatScreen(
         onBack()
     }
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length, messages.lastOrNull()?.generatedMedia?.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
@@ -261,26 +297,41 @@ fun AiChatScreen(
         activeJob = null
         isStreaming = false
         messages.clear()
+        pendingAttachments.clear()
         previousInteractionId = null
     }
 
     fun sendUserMessage(rawText: String) {
         val trimmed = rawText.trim()
-        if (trimmed.isEmpty() || isStreaming) return
-        if (apiKey.isBlank()) {
+        val attachmentsSnapshot = pendingAttachments.toList()
+        if ((trimmed.isEmpty() && attachmentsSnapshot.isEmpty()) || isStreaming) return
+
+        val account = activeAccount
+        if (account == null || (account.apiKey.isBlank() && account.providerType != AiProviderType.OPENAI_COMPATIBLE)) {
             showMissingKeyPopup = true
             return
         }
 
         val usedModel = currentModelOption
         val usedThinking = currentThinkingOption
+        val historySnapshot = messages
+            .filter { it.role == ChatRole.USER || it.role == ChatRole.ASSISTANT }
+            .map {
+                AiHistoryMessage(
+                    isUser = it.role == ChatRole.USER,
+                    text = it.text,
+                    attachments = it.attachments,
+                )
+            }
 
         inputText = ""
+        pendingAttachments.clear()
 
         val userMsg = AiChatMessage(
             id = nextMessageId++,
             role = ChatRole.USER,
             text = trimmed,
+            attachments = attachmentsSnapshot,
         )
         val assistantId = nextMessageId++
         val assistantMsg = AiChatMessage(
@@ -293,53 +344,65 @@ fun AiChatScreen(
         isStreaming = true
 
         activeJob = scope.launch {
-            val result = GeminiInteractionsClient.sendMessage(
-                apiKey = apiKey,
-                userMessage = trimmed,
-                previousInteractionId = previousInteractionId,
-                currentDirectory = currentDirectory,
-                model = usedModel.id,
-                thinkingLevel = usedThinking?.id.orEmpty(),
-                systemPromptTemplate = appSettings.aiSystemPrompt,
-                writeToolsEnabled = appSettings.aiExperimentalWriteTools,
-                terminalEnabled = appSettings.aiExperimentalTerminalAccess,
-                onTextDelta = { delta ->
-                    val idx = messages.indexOfFirst { it.id == assistantId }
-                    if (idx >= 0) {
-                        val current = messages[idx]
-                        messages[idx] = current.copy(text = current.text + delta)
-                    }
-                },
-                onThoughtDelta = { thoughtDelta ->
-                    val idx = messages.indexOfFirst { it.id == assistantId }
-                    if (idx >= 0) {
-                        val current = messages[idx]
-                        messages[idx] = current.copy(thoughtText = current.thoughtText + thoughtDelta)
-                    }
-                },
-                onToolCallTrace = { trace ->
-                    val idx = messages.indexOfFirst { it.id == assistantId }
-                    if (idx >= 0) {
-                        val current = messages[idx]
-                        messages[idx] = current.copy(toolCalls = current.toolCalls + trace)
-                    }
-                },
-                onToolStatus = { status ->
-                    val idx = messages.indexOfFirst { it.id == assistantId }
-                    if (idx >= 0) {
-                        val current = messages[idx]
-                        messages[idx] = current.copy(toolStatus = status)
-                    }
-                },
+            val result = activeProvider.sendMessage(
+                context = context,
+                account = account,
+                request = AiChatRequest(
+                    model = usedModel,
+                    userText = trimmed,
+                    attachments = attachmentsSnapshot,
+                    history = historySnapshot,
+                    previousInteractionId = previousInteractionId,
+                    currentDirectory = currentDirectory,
+                    settings = aiSettings,
+                ),
+                callbacks = AiStreamCallbacks(
+                    onTextDelta = { delta ->
+                        val idx = messages.indexOfFirst { it.id == assistantId }
+                        if (idx >= 0) {
+                            val current = messages[idx]
+                            messages[idx] = current.copy(text = current.text + delta)
+                        }
+                    },
+                    onThoughtDelta = { thoughtDelta ->
+                        val idx = messages.indexOfFirst { it.id == assistantId }
+                        if (idx >= 0) {
+                            val current = messages[idx]
+                            messages[idx] = current.copy(thoughtText = current.thoughtText + thoughtDelta)
+                        }
+                    },
+                    onImageGenerated = { media ->
+                        val idx = messages.indexOfFirst { it.id == assistantId }
+                        if (idx >= 0) {
+                            val current = messages[idx]
+                            messages[idx] = current.copy(generatedMedia = current.generatedMedia + media)
+                        }
+                    },
+                    onToolCallTrace = { trace ->
+                        val idx = messages.indexOfFirst { it.id == assistantId }
+                        if (idx >= 0) {
+                            val current = messages[idx]
+                            messages[idx] = current.copy(toolCalls = current.toolCalls + trace)
+                        }
+                    },
+                    onToolStatus = { status ->
+                        val idx = messages.indexOfFirst { it.id == assistantId }
+                        if (idx >= 0) {
+                            val current = messages[idx]
+                            messages[idx] = current.copy(toolStatus = status)
+                        }
+                    },
+                ),
             )
 
-            result.onSuccess { newInteractionId ->
-                previousInteractionId = newInteractionId
+            result.onSuccess { output ->
+                previousInteractionId = output.interactionId
                 val idx = messages.indexOfFirst { it.id == assistantId }
                 if (idx >= 0) {
                     val current = messages[idx]
+                    val fallbackText = if (current.generatedMedia.isEmpty()) "(Keine Textantwort erhalten)" else ""
                     messages[idx] = current.copy(
-                        text = current.text.ifBlank { "(Keine Textantwort erhalten)" },
+                        text = current.text.ifBlank { fallbackText },
                         toolStatus = null,
                         modelLabel = usedModel.label,
                         thinkingLabel = usedThinking?.label,
@@ -348,15 +411,15 @@ fun AiChatScreen(
             }.onFailure { err ->
                 val idx = messages.indexOfFirst { it.id == assistantId }
                 if (idx >= 0) {
-                    val existing = messages[idx].text
-                    if (existing.isBlank()) {
+                    val existing = messages[idx]
+                    if (existing.text.isBlank() && existing.generatedMedia.isEmpty()) {
                         messages[idx] = AiChatMessage(
                             id = assistantId,
                             role = ChatRole.ERROR,
-                            text = err.message ?: "Anfrage an Gemini fehlgeschlagen.",
+                            text = err.message ?: "Anfrage fehlgeschlagen.",
                         )
                     } else {
-                        messages[idx] = messages[idx].copy(
+                        messages[idx] = existing.copy(
                             toolStatus = null,
                             modelLabel = usedModel.label,
                             thinkingLabel = usedThinking?.label,
@@ -375,6 +438,8 @@ fun AiChatScreen(
             activeJob = null
         }
     }
+
+    val caps = currentModelOption.capabilities
 
     Box(
         modifier = modifier
@@ -443,13 +508,75 @@ fun AiChatScreen(
                 )
             },
             bottomBar = {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Dynamic quick-capabilities bar in chat (only capabilities supported by active model)
+                    val showCapabilityBar = caps.supportsImageOutput ||
+                        caps.supportsWebSearch ||
+                        caps.supportedThinkingLevels.isNotEmpty()
+                    if (showCapabilityBar) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (caps.supportsImageOutput) {
+                                val ratioLabel = aiSettings.imageAspectRatio.ifBlank { "Auto" }
+                                val sizeLabel = aiSettings.imageSize.ifBlank { "Standard" }
+                                MonolithFilterChip(
+                                    selected = aiSettings.imageAspectRatio.isNotBlank() || aiSettings.imageSize.isNotBlank(),
+                                    shape = LocalMonolithButtonShape.current,
+                                    onClick = { showImageFormatDialog = true },
+                                    label = { Text("Bild: $ratioLabel · $sizeLabel") },
+                                )
+                            }
+                            if (caps.supportsWebSearch) {
+                                MonolithFilterChip(
+                                    selected = aiSettings.webSearchEnabled,
+                                    shape = LocalMonolithButtonShape.current,
+                                    onClick = {
+                                        AiSettingsStore.update { it.copy(webSearchEnabled = !it.webSearchEnabled) }
+                                    },
+                                    label = { Text("Web-Suche") },
+                                )
+                            }
+                            if (caps.supportedThinkingLevels.isNotEmpty()) {
+                                val thinkLabel = currentThinkingOption?.label ?: "API-Standard"
+                                MonolithFilterChip(
+                                    selected = currentThinkingOption != null,
+                                    shape = LocalMonolithButtonShape.current,
+                                    onClick = { showThinkingDialog = true },
+                                    label = { Text("Denken: $thinkLabel") },
+                                )
+                            }
+                        }
+                    }
+
+                    // Pending attachments preview
+                    if (pendingAttachments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            pendingAttachments.forEach { att ->
+                                AttachmentPreviewChip(
+                                    attachment = att,
+                                    onRemove = { pendingAttachments.remove(att) },
+                                )
+                            }
+                        }
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
@@ -464,16 +591,80 @@ fun AiChatScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            Box {
+                                IconButton(
+                                    onClick = { attachMenuExpanded = true },
+                                    enabled = !isStreaming,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Anhang hinzufügen",
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = attachMenuExpanded,
+                                    onDismissRequest = { attachMenuExpanded = false },
+                                ) {
+                                    if (caps.supportsAnyMediaInput) {
+                                        DropdownMenuItem(
+                                            text = { Text("Medien & Dokumente") },
+                                            onClick = {
+                                                attachMenuExpanded = false
+                                                val mimes = buildList {
+                                                    if (caps.supportsImageInput) add("image/*")
+                                                    if (caps.supportsDocumentInput) add("application/pdf")
+                                                    if (caps.supportsAudioInput) add("audio/*")
+                                                    if (caps.supportsVideoInput) add("video/*")
+                                                    add("text/*")
+                                                }.toTypedArray()
+                                                systemDocumentLauncher.launch(mimes)
+                                            },
+                                        )
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = { Text("Textdatei wählen") },
+                                            onClick = {
+                                                attachMenuExpanded = false
+                                                systemDocumentLauncher.launch(arrayOf("text/*", "application/json", "application/xml"))
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Datei aus Monolith") },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            localPickerRequest = LocalPickerRequest(
+                                                mode = LocalPickerMode.FILES_AND_FOLDERS_MULTI,
+                                                title = "Dateien anhängen",
+                                                initialDirectory = currentDirectory.ifBlank {
+                                                    Environment.getExternalStorageDirectory().absolutePath
+                                                },
+                                                onConfirm = { paths ->
+                                                    val added = paths.mapNotNull { p ->
+                                                        attachmentFromLocalFile(File(p), caps)
+                                                    }
+                                                    pendingAttachments.addAll(added)
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+
                             TextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
                                 placeholder = {
                                     Text(
-                                        text = "Nachricht an Gemini…",
+                                        text = if (caps.supportsImageOutput) {
+                                            "Bild beschreiben oder bearbeiten…"
+                                        } else {
+                                            "Nachricht schreiben…"
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 },
@@ -516,7 +707,7 @@ fun AiChatScreen(
                             } else {
                                 FilledIconButton(
                                     onClick = { sendUserMessage(inputText) },
-                                    enabled = inputText.isNotBlank(),
+                                    enabled = inputText.isNotBlank() || pendingAttachments.isNotEmpty(),
                                     shape = LocalMonolithButtonShape.current,
                                     modifier = Modifier.size(40.dp),
                                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -543,16 +734,7 @@ fun AiChatScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (messages.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GeometricNeuralNetwork(
-                            modifier = Modifier.size(220.dp),
-                        )
-                    }
-                } else {
+                if (messages.isNotEmpty()) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -563,6 +745,34 @@ fun AiChatScreen(
                             ChatBubble(
                                 message = msg,
                                 isStreamingThis = isStreaming && msg.id == messages.lastOrNull()?.id && msg.role == ChatRole.ASSISTANT,
+                                onOpenImage = onOpenImage,
+                                onSaveGeneratedImage = { media ->
+                                    scope.launch {
+                                        val savedPath = withContext(Dispatchers.IO) {
+                                            saveImageToPictures(context, media)
+                                        }
+                                        if (savedPath != null) {
+                                            snackbarHostState.showSnackbar("Bild gespeichert: $savedPath")
+                                        } else {
+                                            snackbarHostState.showSnackbar("Bild konnte nicht gespeichert werden.")
+                                        }
+                                    }
+                                },
+                                onEditGeneratedImage = { media ->
+                                    val file = File(media.localPath)
+                                    if (file.exists()) {
+                                        pendingAttachments.add(
+                                            AiAttachment(
+                                                id = UUID.randomUUID().toString(),
+                                                fileName = media.fileName,
+                                                mimeType = media.mimeType,
+                                                kind = AiAttachmentKind.IMAGE,
+                                                localPath = media.localPath,
+                                                sizeBytes = file.length(),
+                                            ),
+                                        )
+                                    }
+                                },
                             )
                         }
                     }
@@ -623,16 +833,6 @@ fun AiChatScreen(
                     onClick = { showModelDialog = true },
                 ),
                 CornerMenuItem(
-                    id = "system_prompt",
-                    label = "Systemprompt",
-                    onClick = { showSystemPromptDialog = true },
-                ),
-                CornerMenuItem(
-                    id = "api_keys",
-                    label = "API-Verwaltung",
-                    onClick = { showApiKeyDialog = true },
-                ),
-                CornerMenuItem(
                     id = "new_chat",
                     label = "Neuer Chat",
                     onClick = {
@@ -644,6 +844,11 @@ fun AiChatScreen(
                     },
                 ),
                 CornerMenuItem(
+                    id = "ai_settings",
+                    label = "KI-Einstellungen",
+                    onClick = { showAiSettings = true },
+                ),
+                CornerMenuItem(
                     id = "settings",
                     label = "App-Einstellungen",
                     onClick = onOpenSettings,
@@ -653,20 +858,30 @@ fun AiChatScreen(
         )
     }
 
+    localPickerRequest?.let { req ->
+        LocalPathPickerDialog(
+            request = req,
+            defaultRootDir = currentDirectory.ifBlank {
+                Environment.getExternalStorageDirectory().absolutePath
+            },
+            onDismiss = { localPickerRequest = null },
+        )
+    }
+
     if (showMissingKeyPopup) {
         MonolithDialog(
             onDismissRequest = { showMissingKeyPopup = false },
-            title = "Gemini-API-Key fehlt",
+            title = "API-Zugang fehlt",
             dismissLabel = "Abbrechen",
             onDismissClick = { showMissingKeyPopup = false },
-            confirmLabel = "API-Verwaltung öffnen",
+            confirmLabel = "KI-Einstellungen öffnen",
             onConfirmClick = {
                 showMissingKeyPopup = false
-                showApiKeyDialog = true
+                showAiSettings = true
             },
         ) {
             Text(
-                "Für den KI-Chat wird ein Gemini-API-Key benötigt. Möchtest du jetzt die API-Verwaltung öffnen?",
+                "Für den KI-Chat wird ein aktiver API-Zugang benötigt. Möchtest du jetzt die KI-Einstellungen öffnen?",
             )
         }
     }
@@ -691,7 +906,7 @@ fun AiChatScreen(
 
     if (showModelDialog) {
         val groupedModels = remember(availableModels) {
-            GeminiModelFamily.entries.mapNotNull { family ->
+            AiModelFamily.entries.mapNotNull { family ->
                 val modelsInFamily = availableModels.filter { it.family == family }
                 if (modelsInFamily.isEmpty()) null else family to modelsInFamily
             }
@@ -705,14 +920,14 @@ fun AiChatScreen(
             title = activeFamily?.label ?: "Modell wählen",
             dismissLabel = when {
                 activeFamily != null -> "Zurück"
-                apiKey.isNotBlank() -> "Aktualisieren"
+                activeAccount != null -> "Aktualisieren"
                 else -> null
             },
             onDismissClick = when {
                 activeFamily != null -> {
                     { selectedModelFamily = null }
                 }
-                apiKey.isNotBlank() -> {
+                activeAccount != null -> {
                     { refreshModels(forceRefresh = true) }
                 }
                 else -> null
@@ -724,6 +939,24 @@ fun AiChatScreen(
                 selectedModelFamily = null
             },
         ) {
+            if (aiSettings.accounts.size > 1 && activeFamily == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    aiSettings.accounts.forEach { acc: AiProviderAccount ->
+                        MonolithFilterChip(
+                            selected = acc.id == activeAccount?.id,
+                            shape = LocalMonolithButtonShape.current,
+                            onClick = { AiSettingsStore.selectAccount(acc.id) },
+                            label = { Text(acc.label) },
+                        )
+                    }
+                }
+            }
+
             if (isLoadingModels) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -737,88 +970,101 @@ fun AiChatScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            } else if (apiKey.isBlank()) {
+            } else if (activeAccount == null) {
                 Text(
-                    text = "Ohne API-Key wird die Standardliste angezeigt.",
+                    text = "Ohne API-Zugang wird die Standardliste angezeigt.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (modelsLoadError != null) {
                 Text(
-                    text = "Abruf fehlgeschlagen (${modelsLoadError}). Standardliste wird angezeigt.",
+                    text = "Abruf fehlgeschlagen ($modelsLoadError). Standardliste wird angezeigt.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
 
             if (activeFamily == null) {
-                groupedModels.forEach { (family, modelsInFamily) ->
-                    val isFamilyActive = currentModelOption.family == family
-                    val countText = if (modelsInFamily.size == 1) {
-                        "1 Modell"
-                    } else {
-                        "${modelsInFamily.size} Modelle"
-                    }
-                    val folderSubtitle = if (isFamilyActive) {
-                        "$countText · ${currentModelOption.label.removePrefix("Gemini ")}"
-                    } else {
-                        countText
-                    }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = CutCornerShape(8.dp),
-                        color = if (isFamilyActive) {
-                            monolithSelectedDialogOptionColor()
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        border = BorderStroke(
-                            width = if (isFamilyActive) 1.3.dp else 1.dp,
-                            color = if (isFamilyActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
+                if (groupedModels.size == 1) {
+                    groupedModels.first().second.forEach { option ->
+                        MonolithDialogOption(
+                            label = option.label,
+                            selected = currentModelOption.id == option.id,
+                            onClick = {
+                                AiSettingsStore.update { it.copy(modelId = option.id) }
+                                showModelDialog = false
                             },
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedModelFamily = family }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = null,
-                                tint = if (isFamilyActive) {
+                        )
+                    }
+                } else {
+                    groupedModels.forEach { (family, modelsInFamily) ->
+                        val isFamilyActive = currentModelOption.family == family
+                        val countText = if (modelsInFamily.size == 1) {
+                            "1 Modell"
+                        } else {
+                            "${modelsInFamily.size} Modelle"
+                        }
+                        val folderSubtitle = if (isFamilyActive) {
+                            "$countText · ${currentModelOption.label.removePrefix("Gemini ")}"
+                        } else {
+                            countText
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CutCornerShape(8.dp),
+                            color = if (isFamilyActive) {
+                                monolithSelectedDialogOptionColor()
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                width = if (isFamilyActive) 1.3.dp else 1.dp,
+                                color = if (isFamilyActive) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.outlineVariant
                                 },
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = family.label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isFamilyActive) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedModelFamily = family }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = if (isFamilyActive) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                Text(
-                                    text = folderSubtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = family.label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isFamilyActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                    Text(
+                                        text = folderSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
                         }
                     }
                 }
@@ -829,18 +1075,9 @@ fun AiChatScreen(
                         label = option.label,
                         selected = currentModelOption.id == option.id,
                         onClick = {
-                            val preselectedLevel = option.defaultThinkingLevel
-                            AppSettingsStore.update {
-                                it.copy(
-                                    aiModelId = option.id,
-                                    aiThinkingLevel = preselectedLevel,
-                                )
-                            }
+                            AiSettingsStore.update { it.copy(modelId = option.id) }
                             showModelDialog = false
                             selectedModelFamily = null
-                            if (option.supportedThinkingLevels.isNotEmpty()) {
-                                showThinkingDialog = true
-                            }
                         },
                     )
                 }
@@ -849,19 +1086,27 @@ fun AiChatScreen(
     }
 
     if (showThinkingDialog) {
-        val supportedLevels = currentModelOption.supportedThinkingLevels
+        val supportedLevels = currentModelOption.capabilities.supportedThinkingLevels
         MonolithDialog(
             onDismissRequest = { showThinkingDialog = false },
             title = "Denkaufwand",
             confirmLabel = "Schließen",
             onConfirmClick = { showThinkingDialog = false },
         ) {
+            MonolithDialogOption(
+                label = "API-Standard",
+                selected = aiSettings.thinkingLevel.isBlank(),
+                onClick = {
+                    AiSettingsStore.update { it.copy(thinkingLevel = "") }
+                    showThinkingDialog = false
+                },
+            )
             supportedLevels.forEach { option ->
                 MonolithDialogOption(
                     label = option.label,
-                    selected = currentThinkingOption?.id == option.id,
+                    selected = aiSettings.thinkingLevel == option.id,
                     onClick = {
-                        AppSettingsStore.update { it.copy(aiThinkingLevel = option.id) }
+                        AiSettingsStore.update { it.copy(thinkingLevel = option.id) }
                         showThinkingDialog = false
                     },
                 )
@@ -869,351 +1114,122 @@ fun AiChatScreen(
         }
     }
 
-    if (showSystemPromptDialog) {
-        val currentRolePrompt = remember(appSettings.aiSystemPrompt) {
-            GeminiInteractionsClient.extractUserRolePrompt(appSettings.aiSystemPrompt)
-                .ifBlank { GeminiInteractionsClient.DEFAULT_ROLE_PROMPT }
-        }
-        val activeEnvironmentPrompt = remember(
-            appSettings.aiExperimentalWriteTools,
-            appSettings.aiExperimentalTerminalAccess,
-        ) {
-            GeminiInteractionsClient.buildEnvironmentPrompt(
-                writeToolsEnabled = appSettings.aiExperimentalWriteTools,
-                terminalEnabled = appSettings.aiExperimentalTerminalAccess,
-            )
-        }
-        var promptDraft by remember(appSettings.aiSystemPrompt) {
-            mutableStateOf(currentRolePrompt)
-        }
-        var showResetPromptConfirm by remember { mutableStateOf(false) }
-
+    if (showImageFormatDialog) {
+        val ratios = listOf("" to "API-Standard") + caps.supportedAspectRatios.map { it to it }
+        val sizes = listOf("" to "API-Standard") + caps.supportedImageSizes.map { it to it }
         MonolithDialog(
-            onDismissRequest = { showSystemPromptDialog = false },
-            title = "Systemprompt",
-            wide = true,
-            dismissLabel = "Abbrechen",
-            onDismissClick = { showSystemPromptDialog = false },
-            confirmLabel = "Speichern",
-            onConfirmClick = {
-                val cleaned = GeminiInteractionsClient.extractUserRolePrompt(promptDraft)
-                AppSettingsStore.update { it.copy(aiSystemPrompt = cleaned) }
-                showSystemPromptDialog = false
-            },
+            onDismissRequest = { showImageFormatDialog = false },
+            title = "Bildformat",
+            confirmLabel = "Schließen",
+            onConfirmClick = { showImageFormatDialog = false },
         ) {
-            OutlinedTextField(
-                value = promptDraft,
-                onValueChange = { promptDraft = it },
-                label = { Text("Eigene Anweisungen") },
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedButton(
-                onClick = { showResetPromptConfirm = true },
-                shape = LocalMonolithButtonShape.current,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Auf Standard zurücksetzen")
-            }
-
             Text(
-                text = "Basisprompt (Umgebung & Werkzeuge)",
-                style = MaterialTheme.typography.labelMedium,
+                text = "Seitenverhältnis",
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
-
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SelectionContainer {
-                    Text(
-                        text = activeEnvironmentPrompt,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                ratios.forEach { (value, label) ->
+                    MonolithFilterChip(
+                        selected = aiSettings.imageAspectRatio == value,
+                        shape = LocalMonolithButtonShape.current,
+                        onClick = { AiSettingsStore.update { it.copy(imageAspectRatio = value) } },
+                        label = { Text(label) },
                     )
                 }
             }
-        }
 
-        if (showResetPromptConfirm) {
-            MonolithDialog(
-                onDismissRequest = { showResetPromptConfirm = false },
-                title = "Systemprompt zurücksetzen",
-                dismissLabel = "Abbrechen",
-                onDismissClick = { showResetPromptConfirm = false },
-                confirmLabel = "Zurücksetzen",
-                onConfirmClick = {
-                    showResetPromptConfirm = false
-                    promptDraft = GeminiInteractionsClient.DEFAULT_ROLE_PROMPT
-                    AppSettingsStore.update { it.copy(aiSystemPrompt = "") }
-                },
-            ) {
-                Text("Möchtest du den Systemprompt wirklich auf den Standard zurücksetzen?")
-            }
-        }
-    }
-
-    if (showApiKeyDialog) {
-        var newLabel by remember { mutableStateOf("") }
-        var newKey by remember { mutableStateOf("") }
-        var showNewKey by remember { mutableStateOf(false) }
-
-        MonolithDialog(
-            onDismissRequest = { showApiKeyDialog = false },
-            title = "API-Verwaltung",
-            confirmLabel = "Schließen",
-            onConfirmClick = { showApiKeyDialog = false },
-        ) {
-            if (appSettings.geminiApiKeys.isEmpty()) {
+            if (caps.supportedImageSizes.isNotEmpty()) {
                 Text(
-                    text = "Noch keine API-Keys gespeichert.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Auflösung",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                 )
-            } else {
-                appSettings.geminiApiKeys.forEach { entry ->
-                    val isSelected = entry.id == appSettings.activeGeminiApiKeyId
-                    MonolithDialogOption(
-                        label = entry.label,
-                        subtitle = maskApiKey(entry.key),
-                        selected = isSelected,
-                        onClick = { AppSettingsStore.selectGeminiApiKey(entry.id) },
-                        trailing = {
-                            IconButton(
-                                onClick = { AppSettingsStore.removeGeminiApiKey(entry.id) },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Key entfernen",
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp)
-
-            Text(
-                text = "Neuen Key hinzufügen",
-                style = MaterialTheme.typography.labelLarge,
-            )
-
-            OutlinedTextField(
-                value = newLabel,
-                onValueChange = { newLabel = it },
-                label = { Text("Bezeichnung (optional)") },
-                placeholder = { Text("z. B. Privat, Arbeit") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = newKey,
-                onValueChange = { newKey = it },
-                label = { Text("Gemini-API-Key") },
-                placeholder = { Text("AIza…") },
-                singleLine = true,
-                visualTransformation = if (showNewKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    IconButton(onClick = { showNewKey = !showNewKey }) {
-                        Icon(
-                            imageVector = if (showNewKey) {
-                                Icons.Outlined.VisibilityOff
-                            } else {
-                                Icons.Outlined.Visibility
-                            },
-                            contentDescription = if (showNewKey) "Verbergen" else "Anzeigen",
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sizes.forEach { (value, label) ->
+                        MonolithFilterChip(
+                            selected = aiSettings.imageSize == value,
+                            shape = LocalMonolithButtonShape.current,
+                            onClick = { AiSettingsStore.update { it.copy(imageSize = value) } },
+                            label = { Text(label) },
                         )
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Button(
-                onClick = {
-                    AppSettingsStore.addGeminiApiKey(newLabel, newKey)
-                    newLabel = ""
-                    newKey = ""
-                },
-                enabled = newKey.isNotBlank(),
-                shape = LocalMonolithButtonShape.current,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Hinzufügen & aktivieren")
+                }
             }
         }
     }
 }
-
-private enum class NodeShape {
-    CIRCLE,
-    DIAMOND,
-    HEXAGON,
-    TRIANGLE,
-}
-
-private data class NeuralNode(
-    val xFrac: Float,
-    val yFrac: Float,
-    val shape: NodeShape,
-    val radiusDp: Float,
-    val isAccent: Boolean,
-)
 
 @Composable
-private fun GeometricNeuralNetwork(modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHighest
-
-    val transition = rememberInfiniteTransition(label = "neuralPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulsePhase",
-    )
-
-    val nodes = remember {
-        listOf(
-            NeuralNode(0.16f, 0.28f, NodeShape.CIRCLE, 7f, false),
-            NeuralNode(0.14f, 0.52f, NodeShape.DIAMOND, 8f, true),
-            NeuralNode(0.18f, 0.74f, NodeShape.TRIANGLE, 8f, false),
-            NeuralNode(0.42f, 0.20f, NodeShape.HEXAGON, 9f, true),
-            NeuralNode(0.40f, 0.48f, NodeShape.DIAMOND, 10f, false),
-            NeuralNode(0.44f, 0.78f, NodeShape.CIRCLE, 7f, false),
-            NeuralNode(0.66f, 0.30f, NodeShape.TRIANGLE, 9f, false),
-            NeuralNode(0.64f, 0.62f, NodeShape.HEXAGON, 10f, true),
-            NeuralNode(0.86f, 0.46f, NodeShape.HEXAGON, 12f, true),
-        )
-    }
-
-    val edges = remember {
-        listOf(
-            0 to 3, 0 to 4,
-            1 to 3, 1 to 4, 1 to 5,
-            2 to 4, 2 to 5,
-            3 to 6, 3 to 7,
-            4 to 6, 4 to 7,
-            5 to 7,
-            6 to 8, 7 to 8,
-            3 to 8, 4 to 8,
-        )
-    }
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val positions = nodes.map { Offset(it.xFrac * w, it.yFrac * h) }
-
-        edges.forEachIndexed { idx, (fromIdx, toIdx) ->
-            val start = positions[fromIdx]
-            val end = positions[toIdx]
-            drawLine(
-                color = outline.copy(alpha = 0.65f),
-                start = start,
-                end = end,
-                strokeWidth = 1.4.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-
-            val localT = (pulse + idx * 0.11f) % 1f
-            if (localT < 0.75f) {
-                val frac = localT / 0.75f
-                val dotPos = Offset(
-                    x = start.x + (end.x - start.x) * frac,
-                    y = start.y + (end.y - start.y) * frac,
-                )
-                drawCircle(
-                    color = primary.copy(alpha = (1f - frac) * 0.75f),
-                    radius = 2.2.dp.toPx(),
-                    center = dotPos,
-                )
-            }
-        }
-
-        nodes.forEachIndexed { idx, node ->
-            val center = positions[idx]
-            val r = node.radiusDp.dp.toPx()
-            val strokeColor = if (node.isAccent) primary else secondary
-            val fillColor = if (node.isAccent) primary.copy(alpha = 0.16f) else surfaceColor
-
-            val path = when (node.shape) {
-                NodeShape.CIRCLE -> null
-                NodeShape.DIAMOND -> Path().apply {
-                    moveTo(center.x, center.y - r)
-                    lineTo(center.x + r, center.y)
-                    lineTo(center.x, center.y + r)
-                    lineTo(center.x - r, center.y)
-                    close()
-                }
-                NodeShape.TRIANGLE -> Path().apply {
-                    for (k in 0..2) {
-                        val angle = (-90.0 + k * 120.0) * (PI / 180.0)
-                        val px = center.x + (r * cos(angle)).toFloat()
-                        val py = center.y + (r * sin(angle)).toFloat()
-                        if (k == 0) moveTo(px, py) else lineTo(px, py)
-                    }
-                    close()
-                }
-                NodeShape.HEXAGON -> Path().apply {
-                    for (k in 0..5) {
-                        val angle = (k * 60.0) * (PI / 180.0)
-                        val px = center.x + (r * cos(angle)).toFloat()
-                        val py = center.y + (r * sin(angle)).toFloat()
-                        if (k == 0) moveTo(px, py) else lineTo(px, py)
-                    }
-                    close()
-                }
-            }
-
-            if (path == null) {
-                drawCircle(color = fillColor, radius = r, center = center, style = Fill)
-                drawCircle(
-                    color = strokeColor,
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 1.6.dp.toPx()),
+private fun AttachmentPreviewChip(
+    attachment: AiAttachment,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (attachment.kind == AiAttachmentKind.IMAGE) {
+                AsyncImage(
+                    model = File(attachment.localPath),
+                    contentDescription = attachment.fileName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(MaterialTheme.shapes.extraSmall),
                 )
             } else {
-                drawPath(path = path, color = fillColor, style = Fill)
-                drawPath(
-                    path = path,
-                    color = strokeColor,
-                    style = Stroke(width = 1.6.dp.toPx()),
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = attachment.fileName,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 120.dp),
+            )
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(24.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Entfernen",
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
     }
-}
-
-private fun maskApiKey(key: String): String {
-    val trimmed = key.trim()
-    if (trimmed.length <= 10) return "••••••••"
-    return "${trimmed.take(6)}••••${trimmed.takeLast(4)}"
 }
 
 @Composable
 private fun ChatBubble(
     message: AiChatMessage,
     isStreamingThis: Boolean,
+    onOpenImage: (String) -> Unit,
+    onSaveGeneratedImage: (AiGeneratedMedia) -> Unit,
+    onEditGeneratedImage: (AiGeneratedMedia) -> Unit,
 ) {
     val isUser = message.role == ChatRole.USER
     val isError = message.role == ChatRole.ERROR
@@ -1246,181 +1262,372 @@ private fun ChatBubble(
             SelectionContainer {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                if (message.thoughtText.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { thoughtsExpanded = !thoughtsExpanded }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Psychology,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = "Denkprozess",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (thoughtsExpanded) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    AnimatedVisibility(visible = thoughtsExpanded) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                    if (message.attachments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = message.thoughtText.trim(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(8.dp),
-                            )
-                        }
-                    }
-                }
-
-                if (message.toolCalls.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { toolsExpanded = !toolsExpanded }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Build,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Tool-Aufrufe (${message.toolCalls.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = if (toolsExpanded) {
-                                Icons.Outlined.ExpandLess
-                            } else {
-                                Icons.Outlined.ExpandMore
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    AnimatedVisibility(visible = toolsExpanded) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            message.toolCalls.forEach { trace ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                            message.attachments.forEach { att ->
+                                if (att.kind == AiAttachmentKind.IMAGE) {
+                                    AsyncImage(
+                                        model = File(att.localPath),
+                                        contentDescription = att.fileName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(84.dp)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable { onOpenImage(att.localPath) },
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
                                     ) {
-                                        Text(
-                                            text = "${trace.name}(${trace.arguments})",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Text(
-                                            text = trace.resultPreview,
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Description,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = att.fileName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                if (!message.toolStatus.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.5.dp,
-                        )
+                    if (message.thoughtText.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { thoughtsExpanded = !thoughtsExpanded }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Psychology,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Denkprozess",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (thoughtsExpanded) {
+                                    Icons.Outlined.ExpandLess
+                                } else {
+                                    Icons.Outlined.ExpandMore
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        AnimatedVisibility(visible = thoughtsExpanded) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                            ) {
+                                Text(
+                                    text = message.thoughtText.trim(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (message.toolCalls.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { toolsExpanded = !toolsExpanded }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Build,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Tool-Aufrufe (${message.toolCalls.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (toolsExpanded) {
+                                    Icons.Outlined.ExpandLess
+                                } else {
+                                    Icons.Outlined.ExpandMore
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        AnimatedVisibility(visible = toolsExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                message.toolCalls.forEach { trace ->
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${trace.name}(${trace.arguments})",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = trace.resultPreview,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 4,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!message.toolStatus.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                            )
+                            Text(
+                                text = message.toolStatus,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
+                    message.generatedMedia.forEach { media ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AsyncImage(
+                                model = File(media.localPath),
+                                contentDescription = media.fileName,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 300.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onOpenImage(media.localPath) },
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onSaveGeneratedImage(media) },
+                                    shape = LocalMonolithButtonShape.current,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Speichern",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { onEditGeneratedImage(media) },
+                                    shape = LocalMonolithButtonShape.current,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoFixHigh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "Bearbeiten",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (message.text.isNotEmpty()) {
+                        if (isUser || isError) {
+                            Text(
+                                text = message.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        } else {
+                            MarkdownText(
+                                text = message.text,
+                                color = contentColor,
+                            )
+                        }
+                    } else if (isStreamingThis && message.toolStatus.isNullOrBlank() && message.generatedMedia.isEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 1.8.dp,
+                            )
+                            Text(
+                                text = "Denke nach…",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+
+                    if (!isUser && !isError && !isStreamingThis && message.modelLabel != null) {
+                        val metaText = if (message.thinkingLabel != null) {
+                            "${message.modelLabel} · ${message.thinkingLabel}"
+                        } else {
+                            message.modelLabel
+                        }
                         Text(
-                            text = message.toolStatus,
+                            text = metaText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         )
                     }
                 }
-
-                if (message.text.isNotEmpty()) {
-                    if (isUser || isError) {
-                        Text(
-                            text = message.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    } else {
-                        MarkdownText(
-                            text = message.text,
-                            color = contentColor,
-                        )
-                    }
-                } else if (isStreamingThis && message.toolStatus.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 1.8.dp,
-                        )
-                        Text(
-                            text = "Denke nach…",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-
-                if (!isUser && !isError && !isStreamingThis && message.modelLabel != null) {
-                    val metaText = if (message.thinkingLabel != null) {
-                        "${message.modelLabel} · ${message.thinkingLabel}"
-                    } else {
-                        message.modelLabel
-                    }
-                    Text(
-                        text = metaText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    )
-                }
-            }
             }
         }
     }
+}
+
+private fun copyUriToAttachment(
+    context: Context,
+    uri: Uri,
+): AiAttachment? {
+    val resolver = context.contentResolver
+    val rawName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "anhang"
+
+    val mime = resolver.getType(uri)
+        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(rawName.substringAfterLast('.', "").lowercase())
+        ?: "application/octet-stream"
+
+    val dir = File(context.cacheDir, "ai_attachments").apply { mkdirs() }
+    val target = File(dir, "${System.currentTimeMillis()}_${rawName.replace("/", "_")}")
+    val copied = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { out -> input.copyTo(out) }
+            true
+        } ?: false
+    }.getOrDefault(false)
+    if (!copied || !target.exists()) return null
+
+    return AiAttachment(
+        id = UUID.randomUUID().toString(),
+        fileName = rawName,
+        mimeType = mime,
+        kind = classifyAttachmentKind(mime, rawName),
+        localPath = target.absolutePath,
+        sizeBytes = target.length(),
+    )
+}
+
+private fun attachmentFromLocalFile(
+    file: File,
+    caps: AiModelCapabilities,
+): AiAttachment? {
+    if (!file.exists() || !file.isFile) return null
+    val ext = file.extension.lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    val kind = classifyAttachmentKind(mime, file.name)
+    val allowed = when (kind) {
+        AiAttachmentKind.IMAGE -> caps.supportsImageInput
+        AiAttachmentKind.DOCUMENT -> caps.supportsDocumentInput
+        AiAttachmentKind.AUDIO -> caps.supportsAudioInput
+        AiAttachmentKind.VIDEO -> caps.supportsVideoInput
+        AiAttachmentKind.TEXT_FILE -> true
+    }
+    if (!allowed) return null
+    return AiAttachment(
+        id = UUID.randomUUID().toString(),
+        fileName = file.name,
+        mimeType = mime,
+        kind = kind,
+        localPath = file.absolutePath,
+        sizeBytes = file.length(),
+    )
+}
+
+private fun classifyAttachmentKind(
+    mime: String,
+    fileName: String,
+): AiAttachmentKind {
+    val lowerMime = mime.lowercase()
+    val ext = fileName.substringAfterLast('.', "").lowercase()
+    return when {
+        lowerMime.startsWith("image/") -> AiAttachmentKind.IMAGE
+        lowerMime.startsWith("audio/") -> AiAttachmentKind.AUDIO
+        lowerMime.startsWith("video/") -> AiAttachmentKind.VIDEO
+        lowerMime == "application/pdf" -> AiAttachmentKind.DOCUMENT
+        lowerMime.startsWith("text/") || ext in setOf(
+            "txt", "md", "json", "xml", "yaml", "yml", "csv", "log",
+            "kt", "java", "py", "js", "ts", "html", "css", "sh", "gradle", "kts",
+        ) -> AiAttachmentKind.TEXT_FILE
+        else -> AiAttachmentKind.DOCUMENT
+    }
+}
+
+private fun saveImageToPictures(
+    context: Context,
+    media: AiGeneratedMedia,
+): String? {
+    return runCatching {
+        val src = File(media.localPath)
+        if (!src.exists()) return null
+        val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        val targetDir = File(picturesDir, "Monolith").apply { mkdirs() }
+        val targetFile = File(targetDir, media.fileName)
+        src.copyTo(targetFile, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(targetFile.absolutePath), arrayOf(media.mimeType), null)
+        targetFile.absolutePath
+    }.getOrNull()
 }

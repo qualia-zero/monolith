@@ -1,14 +1,15 @@
 package com.monolith.feature.explorer.ai
 
-import com.monolith.feature.explorer.ai.GeminiInteractionsClient.RawModelDescriptor
+import com.monolith.feature.explorer.ai.GeminiAiProvider.RawModelDescriptor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GeminiModelsParserTest {
 
     @Test
-    fun `filterAndSortModels groups models into families excludes embeddings and sorts cleanly`() {
+    fun `filterAndSortModels groups models into families excludes embeddings and sets capabilities`() {
         val descriptors = listOf(
             RawModelDescriptor(
                 name = "models/gemini-3.5-flash-lite",
@@ -74,18 +75,18 @@ class GeminiModelsParserTest {
             ),
         )
 
-        val parsed = GeminiInteractionsClient.filterAndSortModels(descriptors)
+        val parsed = GeminiAiProvider.filterAndSortModels(descriptors)
         assertEquals(
             listOf(
-                "gemini-4-carbon" to GeminiModelFamily.GEMINI,
-                "gemini-4-neon" to GeminiModelFamily.GEMINI,
-                "gemini-3.5-flash-lite" to GeminiModelFamily.GEMINI,
-                "gemini-2.0-flash" to GeminiModelFamily.GEMINI,
-                "gemma-3-27b-it" to GeminiModelFamily.GEMMA,
-                "gemini-3.1-flash-lite-image" to GeminiModelFamily.NANO_BANANA,
-                "gemini-nano-banana-2.1" to GeminiModelFamily.NANO_BANANA,
-                "gemini-3.8-flash-tts" to GeminiModelFamily.AUDIO_SPEECH,
-                "gemini-robotics-er-2-preview" to GeminiModelFamily.OTHER,
+                "gemini-4-carbon" to AiModelFamily.GEMINI,
+                "gemini-4-neon" to AiModelFamily.GEMINI,
+                "gemini-3.5-flash-lite" to AiModelFamily.GEMINI,
+                "gemini-2.0-flash" to AiModelFamily.GEMINI,
+                "gemma-3-27b-it" to AiModelFamily.GEMMA,
+                "gemini-3.1-flash-lite-image" to AiModelFamily.NANO_BANANA,
+                "gemini-nano-banana-2.1" to AiModelFamily.NANO_BANANA,
+                "gemini-3.8-flash-tts" to AiModelFamily.AUDIO_SPEECH,
+                "gemini-robotics-er-2-preview" to AiModelFamily.OTHER,
             ),
             parsed.map { it.id to it.family },
         )
@@ -93,21 +94,29 @@ class GeminiModelsParserTest {
         val neon = parsed.first { it.id == "gemini-4-neon" }
         assertEquals(
             listOf("low", "medium", "high", "xhigh"),
-            neon.supportedThinkingLevels.map { it.id },
+            neon.capabilities.supportedThinkingLevels.map { it.id },
         )
+        assertTrue(neon.capabilities.supportsWebSearch)
+        assertTrue(neon.capabilities.supportsCodeExecution)
+        assertFalse(neon.capabilities.supportsImageOutput)
+
+        val nanoBanana = parsed.first { it.id == "gemini-nano-banana-2.1" }
+        assertTrue(nanoBanana.capabilities.supportsImageOutput)
+        assertTrue(nanoBanana.capabilities.supportedAspectRatios.contains("16:9"))
+        assertTrue(nanoBanana.capabilities.supportedImageSizes.containsAll(listOf("1K", "2K", "4K")))
 
         val flashLite = parsed.first { it.id == "gemini-3.5-flash-lite" }
         assertEquals(
             listOf("minimal", "low", "medium", "high"),
-            flashLite.supportedThinkingLevels.map { it.id },
+            flashLite.capabilities.supportedThinkingLevels.map { it.id },
         )
 
         val oldFlash = parsed.first { it.id == "gemini-2.0-flash" }
-        assertTrue(oldFlash.supportedThinkingLevels.isEmpty())
+        assertTrue(oldFlash.capabilities.supportedThinkingLevels.isEmpty())
 
         assertEquals("Gemini 4 Neon", neon.label)
         assertEquals("Gemma 3 27B IT", parsed.first { it.id == "gemma-3-27b-it" }.label)
         assertEquals("Gemini 3.8 Flash TTS", parsed.first { it.id == "gemini-3.8-flash-tts" }.label)
-        assertEquals("Gemini Nano Banana 2.1", parsed.first { it.id == "gemini-nano-banana-2.1" }.label)
+        assertEquals("Gemini Nano Banana 2.1", nanoBanana.label)
     }
 }
