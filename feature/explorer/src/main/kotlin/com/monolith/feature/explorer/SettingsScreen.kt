@@ -60,7 +60,6 @@ import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.vfs.GoogleDriveAuthManager
 import com.monolith.core.vfs.SmbConnectionStore
-import com.monolith.feature.explorer.ai.AiChatHistoryStore
 import com.monolith.feature.explorer.downloader.DownloaderSettingsStore
 import kotlin.math.roundToInt
 
@@ -428,7 +427,6 @@ fun SettingsScreen(
                         AppSettingsStore.update { AppSettings() }
                         AiSettingsStore.init(context)
                         AiSettingsStore.resetAll()
-                        AiChatHistoryStore.clearAll(context)
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
                         MpvEngine.setSubtitleSize(defaultPlayer.subtitleSize)
@@ -442,7 +440,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        "Alle App-, KI-, Player-, Downloader- und Verbindungseinstellungen sowie Chat- und Wiedergabeverläufe werden zurückgesetzt. Gespeicherte Standard-Apps und Downloads bleiben erhalten.",
+                        "Alle App-, KI-, Player-, Downloader- und Verbindungseinstellungen sowie Wiedergabeverläufe werden zurückgesetzt. Gespeicherte Standard-Apps, Downloads und der KI-Chatverlauf bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
