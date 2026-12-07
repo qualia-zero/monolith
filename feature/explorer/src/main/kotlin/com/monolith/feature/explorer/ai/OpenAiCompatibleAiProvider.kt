@@ -60,6 +60,7 @@ object OpenAiCompatibleAiProvider : AiProvider {
             label = "Llama 3.3 70B",
             providerType = AiProviderType.OPENAI_COMPATIBLE,
             family = AiModelFamily.CHAT,
+            folder = "Llama",
             capabilities = chatCapabilities(),
         ),
         AiModelOption(
@@ -67,9 +68,47 @@ object OpenAiCompatibleAiProvider : AiProvider {
             label = "GPT-4o",
             providerType = AiProviderType.OPENAI_COMPATIBLE,
             family = AiModelFamily.CHAT,
+            folder = "OpenAI",
             capabilities = chatCapabilities(),
         ),
     )
+
+    internal fun classifyOpenAiFolder(
+        id: String,
+        isImage: Boolean,
+    ): String {
+        if (isImage) return "Bildgenerierung"
+        val lower = id.lowercase()
+        if (lower.contains("/")) {
+            val prefix = lower.substringBefore("/").trim()
+            if (prefix.isNotEmpty()) {
+                return prefix.split('-', '_')
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { part ->
+                        when (part) {
+                            "deepseek" -> "DeepSeek"
+                            "openai" -> "OpenAI"
+                            "qwen" -> "Qwen"
+                            else -> part.replaceFirstChar { ch ->
+                                if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+                            }
+                        }
+                    }
+            }
+        }
+        return when {
+            lower.contains("llama") -> "Llama"
+            lower.contains("deepseek") -> "DeepSeek"
+            lower.contains("qwen") -> "Qwen"
+            lower.contains("mistral") || lower.contains("mixtral") -> "Mistral"
+            lower.startsWith("gpt") || lower.startsWith("o1") || lower.startsWith("o3") || lower.startsWith("o4") -> "OpenAI"
+            lower.contains("venice") -> "Venice"
+            lower.contains("gemma") -> "Gemma"
+            lower.contains("claude") -> "Claude"
+            lower.contains("gemini") -> "Gemini"
+            else -> "Chat"
+        }
+    }
 
     override fun fallbackModels(): List<AiModelOption> = FALLBACK_MODELS
 
@@ -141,11 +180,16 @@ object OpenAiCompatibleAiProvider : AiProvider {
                                 label = modelName,
                                 providerType = AiProviderType.OPENAI_COMPATIBLE,
                                 family = if (isImage) AiModelFamily.IMAGE else AiModelFamily.CHAT,
+                                folder = classifyOpenAiFolder(id, isImage),
                                 capabilities = caps,
                             ),
                         )
                     }
-                }.sortedWith(compareBy<AiModelOption> { it.family.ordinal }.thenBy { it.label.lowercase() })
+                }.sortedWith(
+                    compareBy<AiModelOption> { it.family.ordinal }
+                        .thenBy { it.folder.lowercase() }
+                        .thenBy { it.label.lowercase() },
+                )
 
                 if (parsed.isEmpty()) {
                     throw IllegalStateException("Keine kompatiblen Modelle gefunden.")
