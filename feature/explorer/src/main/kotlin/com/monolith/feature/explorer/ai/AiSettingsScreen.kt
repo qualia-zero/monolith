@@ -162,7 +162,7 @@ fun AiSettingsScreen(
                     aiSettings.accounts.forEach { account ->
                         val isActive = account.id == aiSettings.activeAccount?.id
                         MonolithDialogOption(
-                            label = "${account.label} (${account.providerType.label})",
+                            label = account.label.ifBlank { account.providerType.label },
                             subtitle = buildString {
                                 append(maskKey(account.apiKey))
                                 if (account.baseUrl.isNotBlank()) {

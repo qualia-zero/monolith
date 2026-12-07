@@ -88,9 +88,7 @@ object AiSettingsStore {
         val trimmedUrl = baseUrl.trim()
         if (trimmedKey.isEmpty() && trimmedUrl.isEmpty()) return
         update { current ->
-            val cleanLabel = label.trim().ifEmpty {
-                "${providerType.label} ${current.accounts.count { it.providerType == providerType } + 1}"
-            }
+            val cleanLabel = label.trim().ifEmpty { providerType.label }
             val entry = AiProviderAccount(
                 id = UUID.randomUUID().toString(),
                 providerType = providerType,

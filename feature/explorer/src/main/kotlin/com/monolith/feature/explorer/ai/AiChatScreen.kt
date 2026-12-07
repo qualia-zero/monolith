@@ -1633,13 +1633,14 @@ private fun ChatBubble(
                         }
                     }
 
-                    if (message.thinkingSteps.isNotEmpty()) {
+                    if (!isUser && !isError && (message.thinkingSteps.isNotEmpty() || message.modelLabel != null)) {
                         val toolCount = message.thinkingSteps.count { it.type == ThinkingStepType.TOOL_CALL }
                         val hasThought = message.thinkingSteps.any { it.type == ThinkingStepType.THOUGHT && it.text.isNotBlank() }
                         val headerText = when {
                             hasThought && toolCount > 0 -> "Denkprozess · $toolCount Tool${if (toolCount == 1) "" else "s"}"
                             hasThought -> "Denkprozess"
-                            else -> "Tool-Aufrufe ($toolCount)"
+                            toolCount > 0 -> "Tool-Aufrufe ($toolCount)"
+                            else -> "Details"
                         }
                         Row(
                             modifier = Modifier
@@ -1847,19 +1848,6 @@ private fun ChatBubble(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                    }
-
-                    if (!isUser && !isError && message.modelLabel != null) {
-                        val metaText = if (message.thinkingLabel != null) {
-                            "${message.modelLabel} · ${message.thinkingLabel}"
-                        } else {
-                            message.modelLabel
-                        }
-                        Text(
-                            text = metaText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        )
                     }
                 }
             }
