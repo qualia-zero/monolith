@@ -96,12 +96,17 @@ class GeminiModelsParserTest {
             listOf("low", "medium", "high", "xhigh"),
             neon.capabilities.supportedThinkingLevels.map { it.id },
         )
+        assertEquals("high", neon.capabilities.defaultThinkingLevel?.id)
         assertTrue(neon.capabilities.supportsWebSearch)
         assertTrue(neon.capabilities.supportsCodeExecution)
         assertFalse(neon.capabilities.supportsImageOutput)
 
+        val carbon = parsed.first { it.id == "gemini-4-carbon" }
+        assertEquals("medium", carbon.capabilities.defaultThinkingLevel?.id)
+
         val nanoBanana = parsed.first { it.id == "gemini-nano-banana-2.1" }
         assertTrue(nanoBanana.capabilities.supportsImageOutput)
+        assertTrue(nanoBanana.capabilities.supportsImageSearch)
         assertTrue(nanoBanana.capabilities.supportedAspectRatios.contains("16:9"))
         assertTrue(nanoBanana.capabilities.supportedImageSizes.containsAll(listOf("1K", "2K", "4K")))
 
@@ -110,6 +115,7 @@ class GeminiModelsParserTest {
             listOf("minimal", "low", "medium", "high"),
             flashLite.capabilities.supportedThinkingLevels.map { it.id },
         )
+        assertEquals("minimal", flashLite.capabilities.defaultThinkingLevel?.id)
 
         val oldFlash = parsed.first { it.id == "gemini-2.0-flash" }
         assertTrue(oldFlash.capabilities.supportedThinkingLevels.isEmpty())

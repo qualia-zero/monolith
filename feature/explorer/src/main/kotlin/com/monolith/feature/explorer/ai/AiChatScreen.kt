@@ -217,9 +217,12 @@ fun AiChatScreen(
                 label = aiSettings.modelId,
                 providerType = activeProviderType,
                 capabilities = if (activeProviderType == AiProviderType.GEMINI) {
+                    val lowerId = aiSettings.modelId.lowercase()
+                    val levels = GeminiAiProvider.resolveThinkingLevels(lowerId, null)
                     GeminiAiProvider.resolveCapabilities(
-                        GeminiAiProvider.classifyModelFamily(aiSettings.modelId.lowercase(), ""),
-                        GeminiAiProvider.resolveThinkingLevels(aiSettings.modelId.lowercase(), null),
+                        GeminiAiProvider.classifyModelFamily(lowerId, ""),
+                        levels,
+                        GeminiAiProvider.resolveDefaultThinkingLevelId(lowerId, levels),
                     )
                 } else {
                     AiModelCapabilities()
@@ -507,6 +510,7 @@ fun AiChatScreen(
                     // Dynamic function chips in chat (only capabilities supported by active model)
                     val showCapabilityBar = caps.supportsImageOutput ||
                         caps.supportsWebSearch ||
+                        caps.supportsImageSearch ||
                         caps.supportsUrlContext ||
                         caps.supportsCodeExecution
                     if (showCapabilityBar) {
@@ -518,8 +522,10 @@ fun AiChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (caps.supportsImageOutput) {
-                                val ratioLabel = aiSettings.imageAspectRatio.ifBlank { "Auto" }
-                                val sizeLabel = aiSettings.imageSize.ifBlank { "Standard" }
+                                val ratioLabel = aiSettings.imageAspectRatio.ifBlank { "Automatisch" }
+                                val sizeLabel = aiSettings.imageSize.ifBlank {
+                                    caps.supportedImageSizes.firstOrNull() ?: "1K"
+                                }
                                 MonolithFilterChip(
                                     selected = false,
                                     shape = LocalMonolithButtonShape.current,
@@ -535,6 +541,16 @@ fun AiChatScreen(
                                         AiSettingsStore.update { it.copy(webSearchEnabled = !it.webSearchEnabled) }
                                     },
                                     label = { Text("Web-Suche") },
+                                )
+                            }
+                            if (caps.supportsImageSearch) {
+                                MonolithFilterChip(
+                                    selected = aiSettings.imageSearchEnabled,
+                                    shape = LocalMonolithButtonShape.current,
+                                    onClick = {
+                                        AiSettingsStore.update { it.copy(imageSearchEnabled = !it.imageSearchEnabled) }
+                                    },
+                                    label = { Text("Bild-Suche") },
                                 )
                             }
                             if (caps.supportsUrlContext) {
@@ -1243,8 +1259,10 @@ fun AiChatScreen(
     }
 
     if (showImageFormatDialog) {
-        val ratios = listOf("" to "API-Standard") + caps.supportedAspectRatios.map { it to it }
-        val sizes = listOf("" to "API-Standard") + caps.supportedImageSizes.map { it to it }
+        val ratios = listOf("" to "Automatisch") + caps.supportedAspectRatios.map { it to it }
+        val activeSize = aiSettings.imageSize.ifBlank {
+            caps.supportedImageSizes.firstOrNull().orEmpty()
+        }
         MonolithDialog(
             onDismissRequest = { showImageFormatDialog = false },
             title = "Bildformat",
@@ -1284,12 +1302,12 @@ fun AiChatScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    sizes.forEach { (value, label) ->
+                    caps.supportedImageSizes.forEach { size ->
                         MonolithFilterChip(
-                            selected = aiSettings.imageSize == value,
+                            selected = activeSize == size,
                             shape = LocalMonolithButtonShape.current,
-                            onClick = { AiSettingsStore.update { it.copy(imageSize = value) } },
-                            label = { Text(label) },
+                            onClick = { AiSettingsStore.update { it.copy(imageSize = size) } },
+                            label = { Text(size) },
                         )
                     }
                 }

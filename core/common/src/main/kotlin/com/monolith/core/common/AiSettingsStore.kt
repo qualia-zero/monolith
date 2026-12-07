@@ -26,6 +26,7 @@ object AiSettingsStore {
     private const val KEY_WRITE_TOOLS = "ai_write_tools_enabled"
     private const val KEY_TERMINAL = "ai_terminal_enabled"
     private const val KEY_WEB_SEARCH = "ai_web_search_enabled"
+    private const val KEY_IMAGE_SEARCH = "ai_image_search_enabled"
     private const val KEY_URL_CONTEXT = "ai_url_context_enabled"
     private const val KEY_CODE_EXECUTION = "ai_code_execution_enabled"
     private const val KEY_IMAGE_ASPECT_RATIO = "ai_image_aspect_ratio"
@@ -262,6 +263,7 @@ object AiSettingsStore {
             writeToolsEnabled = writeTools,
             terminalEnabled = terminal,
             webSearchEnabled = sp.getBoolean(KEY_WEB_SEARCH, defaults.webSearchEnabled),
+            imageSearchEnabled = sp.getBoolean(KEY_IMAGE_SEARCH, defaults.imageSearchEnabled),
             urlContextEnabled = sp.getBoolean(KEY_URL_CONTEXT, defaults.urlContextEnabled),
             codeExecutionEnabled = sp.getBoolean(KEY_CODE_EXECUTION, defaults.codeExecutionEnabled),
             imageAspectRatio = sp.getString(KEY_IMAGE_ASPECT_RATIO, defaults.imageAspectRatio).orEmpty(),
@@ -286,6 +288,7 @@ object AiSettingsStore {
             .putBoolean(KEY_WRITE_TOOLS, value.readToolsEnabled && value.writeToolsEnabled)
             .putBoolean(KEY_TERMINAL, value.readToolsEnabled && value.writeToolsEnabled && value.terminalEnabled)
             .putBoolean(KEY_WEB_SEARCH, value.webSearchEnabled)
+            .putBoolean(KEY_IMAGE_SEARCH, value.imageSearchEnabled)
             .putBoolean(KEY_URL_CONTEXT, value.urlContextEnabled)
             .putBoolean(KEY_CODE_EXECUTION, value.codeExecutionEnabled)
             .putString(KEY_IMAGE_ASPECT_RATIO, value.imageAspectRatio)
