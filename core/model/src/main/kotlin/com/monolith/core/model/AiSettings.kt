@@ -43,6 +43,7 @@ data class AiSettings(
     val writeToolsEnabled: Boolean = false,
     val terminalEnabled: Boolean = false,
     val webSearchEnabled: Boolean = false,
+    val imageSearchEnabled: Boolean = false,
     val urlContextEnabled: Boolean = false,
     val codeExecutionEnabled: Boolean = false,
     val imageAspectRatio: String = "",

@@ -48,7 +48,10 @@ object GeminiAiProvider : AiProvider {
 
     private val modelsCache = ConcurrentHashMap<String, List<AiModelOption>>()
 
-    private fun geminiTextCapabilities(thinkingLevels: List<ThinkingLevelOption>) = AiModelCapabilities(
+    private fun geminiTextCapabilities(
+        thinkingLevels: List<ThinkingLevelOption>,
+        defaultThinkingLevelId: String = "",
+    ) = AiModelCapabilities(
         supportsTextOutput = true,
         supportsImageOutput = false,
         supportsImageInput = true,
@@ -61,6 +64,7 @@ object GeminiAiProvider : AiProvider {
         supportsUrlContext = true,
         supportsCodeExecution = true,
         supportedThinkingLevels = thinkingLevels,
+        defaultThinkingLevelId = defaultThinkingLevelId,
         supportsServerSideHistory = true,
         maxTemperature = 2.0f,
     )
@@ -75,6 +79,7 @@ object GeminiAiProvider : AiProvider {
         supportsFunctionCalling = false,
         supportsStreaming = true,
         supportsWebSearch = true,
+        supportsImageSearch = true,
         supportsUrlContext = false,
         supportsCodeExecution = false,
         supportedThinkingLevels = thinkingLevels,
@@ -90,35 +95,50 @@ object GeminiAiProvider : AiProvider {
             label = "Gemini 4 Hydrogen",
             providerType = AiProviderType.GEMINI,
             family = AiModelFamily.GEMINI,
-            capabilities = geminiTextCapabilities(listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH)),
+            capabilities = geminiTextCapabilities(
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
+                defaultThinkingLevelId = "high",
+            ),
         ),
         AiModelOption(
             id = "gemini-4-neon",
             label = "Gemini 4 Neon",
             providerType = AiProviderType.GEMINI,
             family = AiModelFamily.GEMINI,
-            capabilities = geminiTextCapabilities(listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH)),
+            capabilities = geminiTextCapabilities(
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH),
+                defaultThinkingLevelId = "high",
+            ),
         ),
         AiModelOption(
             id = "gemini-4-carbon",
             label = "Gemini 4 Carbon",
             providerType = AiProviderType.GEMINI,
             family = AiModelFamily.GEMINI,
-            capabilities = geminiTextCapabilities(listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)),
+            capabilities = geminiTextCapabilities(
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+            ),
         ),
         AiModelOption(
             id = "gemini-4-argon",
             label = "Gemini 4 Argon",
             providerType = AiProviderType.GEMINI,
             family = AiModelFamily.GEMINI,
-            capabilities = geminiTextCapabilities(listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)),
+            capabilities = geminiTextCapabilities(
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+            ),
         ),
         AiModelOption(
             id = "gemini-3.5-flash-lite",
             label = "Gemini 3.5 Flash-Lite",
             providerType = AiProviderType.GEMINI,
             family = AiModelFamily.GEMINI,
-            capabilities = geminiTextCapabilities(listOf(THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)),
+            capabilities = geminiTextCapabilities(
+                listOf(THINKING_MINIMAL, THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "minimal",
+            ),
         ),
         AiModelOption(
             id = "gemini-nano-banana-2.1",
@@ -277,7 +297,8 @@ object GeminiAiProvider : AiProvider {
             val family = classifyModelFamily(lowerId, lowerDisplay)
             val displayName = formatModelDisplayName(id)
             val levels = resolveThinkingLevels(lowerId, item.thinking)
-            val capabilities = resolveCapabilities(family, levels)
+            val defaultLevelId = resolveDefaultThinkingLevelId(lowerId, levels)
+            val capabilities = resolveCapabilities(family, levels, defaultLevelId)
 
             byId.putIfAbsent(
                 id,
@@ -300,18 +321,42 @@ object GeminiAiProvider : AiProvider {
         )
     }
 
+    internal fun resolveDefaultThinkingLevelId(
+        modelIdLower: String,
+        levels: List<ThinkingLevelOption>,
+    ): String {
+        if (levels.isEmpty()) return ""
+        return when {
+            modelIdLower.startsWith("gemini-4-neon") ||
+                modelIdLower.startsWith("gemini-4-hydrogen") ||
+                modelIdLower.startsWith("gemini-3-pro") -> "high"
+
+            modelIdLower.startsWith("gemini-3.5-flash-lite") ||
+                modelIdLower.startsWith("gemini-3.1-flash-lite") -> "minimal"
+
+            modelIdLower.startsWith("gemini-4-carbon") ||
+                modelIdLower.startsWith("gemini-4-argon") ||
+                modelIdLower.startsWith("gemini-3.8-flash") ||
+                modelIdLower.startsWith("gemini-3.6-flash") -> "medium"
+
+            else -> levels.firstOrNull { it.id == "medium" }?.id ?: levels.first().id
+        }
+    }
+
     internal fun resolveCapabilities(
         family: AiModelFamily,
         thinkingLevels: List<ThinkingLevelOption>,
+        defaultThinkingLevelId: String = "",
     ): AiModelCapabilities = when (family) {
         AiModelFamily.NANO_BANANA -> nanoBananaCapabilities(thinkingLevels)
-        AiModelFamily.GEMINI -> geminiTextCapabilities(thinkingLevels)
+        AiModelFamily.GEMINI -> geminiTextCapabilities(thinkingLevels, defaultThinkingLevelId)
         AiModelFamily.GEMMA -> AiModelCapabilities(
             supportsTextOutput = true,
             supportsImageInput = true,
             supportsStreaming = true,
             supportsServerSideHistory = true,
             supportedThinkingLevels = thinkingLevels,
+            defaultThinkingLevelId = defaultThinkingLevelId,
         )
         AiModelFamily.AUDIO_SPEECH -> AiModelCapabilities(
             supportsTextOutput = true,
@@ -325,6 +370,7 @@ object GeminiAiProvider : AiProvider {
             supportsDocumentInput = true,
             supportsStreaming = true,
             supportedThinkingLevels = thinkingLevels,
+            defaultThinkingLevelId = defaultThinkingLevelId,
             supportsServerSideHistory = true,
         )
     }
@@ -584,18 +630,21 @@ object GeminiAiProvider : AiProvider {
             }
         }
 
-        if (settings.webSearchEnabled && caps.supportsWebSearch) {
-            arr.put(
-                JSONObject().apply {
-                    put("type", "google_search")
-                    if (caps.supportsImageOutput) {
-                        put(
-                            "search_types",
-                            JSONArray().put("web_search").put("image_search"),
-                        )
-                    }
-                },
-            )
+        if (caps.supportsImageSearch) {
+            if (settings.webSearchEnabled || settings.imageSearchEnabled) {
+                val searchTypes = JSONArray().apply {
+                    if (settings.webSearchEnabled) put("web_search")
+                    if (settings.imageSearchEnabled) put("image_search")
+                }
+                arr.put(
+                    JSONObject().apply {
+                        put("type", "google_search")
+                        put("search_types", searchTypes)
+                    },
+                )
+            }
+        } else if (settings.webSearchEnabled && caps.supportsWebSearch) {
+            arr.put(JSONObject().put("type", "google_search"))
         }
 
         if (settings.urlContextEnabled && caps.supportsUrlContext) {

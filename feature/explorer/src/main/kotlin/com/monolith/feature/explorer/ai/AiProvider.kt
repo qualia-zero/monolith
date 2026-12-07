@@ -32,9 +32,11 @@ data class AiModelCapabilities(
     val supportsFunctionCalling: Boolean = false,
     val supportsStreaming: Boolean = true,
     val supportsWebSearch: Boolean = false,
+    val supportsImageSearch: Boolean = false,
     val supportsUrlContext: Boolean = false,
     val supportsCodeExecution: Boolean = false,
     val supportedThinkingLevels: List<ThinkingLevelOption> = emptyList(),
+    val defaultThinkingLevelId: String = "",
     val supportedAspectRatios: List<String> = emptyList(),
     val supportedImageSizes: List<String> = emptyList(),
     val supportsServerSideHistory: Boolean = false,
@@ -44,8 +46,8 @@ data class AiModelCapabilities(
         get() = supportsImageInput || supportsDocumentInput || supportsAudioInput || supportsVideoInput
 
     val defaultThinkingLevel: ThinkingLevelOption?
-        get() = supportedThinkingLevels.firstOrNull { it.id == "medium" }
-            ?: supportedThinkingLevels.getOrNull(1)
+        get() = supportedThinkingLevels.firstOrNull { it.id == defaultThinkingLevelId }
+            ?: supportedThinkingLevels.firstOrNull { it.id == "medium" }
             ?: supportedThinkingLevels.firstOrNull()
 }
 
