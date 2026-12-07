@@ -42,6 +42,11 @@ data class AiModelCapabilities(
 ) {
     val supportsAnyMediaInput: Boolean
         get() = supportsImageInput || supportsDocumentInput || supportsAudioInput || supportsVideoInput
+
+    val defaultThinkingLevel: ThinkingLevelOption?
+        get() = supportedThinkingLevels.firstOrNull { it.id == "medium" }
+            ?: supportedThinkingLevels.getOrNull(1)
+            ?: supportedThinkingLevels.firstOrNull()
 }
 
 data class AiModelOption(
