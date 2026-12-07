@@ -1,7 +1,6 @@
 package com.monolith.feature.explorer
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,8 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.monolith.core.ui.components.MonolithFilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -26,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -45,9 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.media.MpvEngine
@@ -303,107 +298,6 @@ fun SettingsScreen(
 
             HorizontalDivider(thickness = 0.5.dp)
 
-            Text(
-                text = "Künstliche Intelligenz",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            Text(
-                text = "Aktiver API-Key für alle Gemini-Funktionen (lokal gespeichert).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            var showGeminiApiKey by remember { mutableStateOf(false) }
-
-            OutlinedTextField(
-                value = appSettings.activeGeminiApiKey,
-                onValueChange = { newValue ->
-                    AppSettingsStore.setActiveGeminiApiKeyValue(newValue)
-                },
-                label = { Text("Gemini-API-Key") },
-                placeholder = { Text("AIza…") },
-                singleLine = true,
-                visualTransformation = if (showGeminiApiKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailingIcon = {
-                    IconButton(onClick = { showGeminiApiKey = !showGeminiApiKey }) {
-                        Icon(
-                            imageVector = if (showGeminiApiKey) {
-                                Icons.Outlined.VisibilityOff
-                            } else {
-                                Icons.Outlined.Visibility
-                            },
-                            contentDescription = if (showGeminiApiKey) "Verbergen" else "Anzeigen",
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Experimenteller Schreibzugriff",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = "Erlaubt der KI das Erstellen, Bearbeiten, Verschieben und Löschen von Dateien und Ordnern.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                MonolithSwitch(
-                    checked = appSettings.aiExperimentalWriteTools,
-                    onCheckedChange = { enabled ->
-                        AppSettingsStore.update {
-                            it.copy(
-                                aiExperimentalWriteTools = enabled,
-                                aiExperimentalTerminalAccess = if (enabled) it.aiExperimentalTerminalAccess else false,
-                            )
-                        }
-                    },
-                )
-            }
-
-            AnimatedVisibility(visible = appSettings.aiExperimentalWriteTools) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "Android-Terminal",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Text(
-                            text = "Erlaubt der KI das Ausführen von Shell-Befehlen (/system/bin/sh).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    MonolithSwitch(
-                        checked = appSettings.aiExperimentalTerminalAccess,
-                        onCheckedChange = { enabled ->
-                            AppSettingsStore.update {
-                                it.copy(aiExperimentalTerminalAccess = enabled)
-                            }
-                        },
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 0.5.dp)
-
             var cacheRefreshTick by remember { mutableIntStateOf(0) }
             var showClearDownloadsConfirm by remember { mutableStateOf(false) }
             val cachedBytes = remember(cacheRefreshTick) {
@@ -527,6 +421,8 @@ fun SettingsScreen(
                     onConfirmClick = {
                         showResetConfirm = false
                         AppSettingsStore.update { AppSettings() }
+                        AiSettingsStore.init(context)
+                        AiSettingsStore.resetAll()
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
                         MpvEngine.setSubtitleSize(defaultPlayer.subtitleSize)

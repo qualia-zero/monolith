@@ -26,9 +26,11 @@ object ExplorerAiTools {
     private const val MAX_SEARCH_DEPTH = 4
 
     fun toolDeclarationsJson(
+        readToolsEnabled: Boolean = true,
         writeToolsEnabled: Boolean = false,
         terminalEnabled: Boolean = false,
     ): JSONArray {
+        if (!readToolsEnabled) return JSONArray()
         return JSONArray().apply {
             put(
                 JSONObject().apply {
@@ -442,13 +444,71 @@ object ExplorerAiTools {
         }
     }
 
+    fun toolDeclarationsAnthropicJson(
+        readToolsEnabled: Boolean,
+        writeToolsEnabled: Boolean,
+        terminalEnabled: Boolean,
+    ): JSONArray {
+        val base = toolDeclarationsJson(
+            readToolsEnabled = readToolsEnabled,
+            writeToolsEnabled = writeToolsEnabled,
+            terminalEnabled = terminalEnabled,
+        )
+        return JSONArray().apply {
+            for (i in 0 until base.length()) {
+                val item = base.optJSONObject(i) ?: continue
+                put(
+                    JSONObject().apply {
+                        put("name", item.optString("name"))
+                        put("description", item.optString("description"))
+                        put("input_schema", item.optJSONObject("parameters") ?: JSONObject().put("type", "object"))
+                    },
+                )
+            }
+        }
+    }
+
+    fun toolDeclarationsOpenAiJson(
+        readToolsEnabled: Boolean,
+        writeToolsEnabled: Boolean,
+        terminalEnabled: Boolean,
+    ): JSONArray {
+        val base = toolDeclarationsJson(
+            readToolsEnabled = readToolsEnabled,
+            writeToolsEnabled = writeToolsEnabled,
+            terminalEnabled = terminalEnabled,
+        )
+        return JSONArray().apply {
+            for (i in 0 until base.length()) {
+                val item = base.optJSONObject(i) ?: continue
+                put(
+                    JSONObject().apply {
+                        put("type", "function")
+                        put(
+                            "function",
+                            JSONObject().apply {
+                                put("name", item.optString("name"))
+                                put("description", item.optString("description"))
+                                put("parameters", item.optJSONObject("parameters") ?: JSONObject().put("type", "object"))
+                            },
+                        )
+                    },
+                )
+            }
+        }
+    }
+
     suspend fun execute(
         name: String,
         arguments: JSONObject,
         currentDirectory: String,
+        readToolsEnabled: Boolean = true,
         writeToolsEnabled: Boolean = false,
         terminalEnabled: Boolean = false,
     ): String {
+        if (!readToolsEnabled) {
+            return JSONObject().put("error", "File system access is disabled in AI Settings").toString()
+        }
         val defaultDir = currentDirectory.ifBlank {
             Environment.getExternalStorageDirectory().absolutePath
         }
