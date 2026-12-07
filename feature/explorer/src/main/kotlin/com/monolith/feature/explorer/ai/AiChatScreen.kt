@@ -367,6 +367,8 @@ fun AiChatScreen(
             id = assistantId,
             role = ChatRole.ASSISTANT,
             text = "",
+            modelLabel = usedModel.label,
+            thinkingLabel = usedThinking?.label,
         )
         messages.add(userMsg)
         messages.add(assistantMsg)
@@ -1031,17 +1033,14 @@ fun AiChatScreen(
 
     if (showHistoryDialog) {
         val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.GERMAN) }
+        var showClearHistoryConfirm by remember { mutableStateOf(false) }
         MonolithDialog(
             onDismissRequest = { showHistoryDialog = false },
             title = "Chatverlauf",
             wide = true,
             dismissLabel = if (historySessions.isNotEmpty()) "Alle löschen" else null,
             onDismissClick = if (historySessions.isNotEmpty()) {
-                {
-                    AiChatHistoryStore.clearAll(context)
-                    historySessions = emptyList()
-                    startNewChat()
-                }
+                { showClearHistoryConfirm = true }
             } else {
                 null
             },
@@ -1094,6 +1093,27 @@ fun AiChatScreen(
                         },
                     )
                 }
+            }
+        }
+
+        if (showClearHistoryConfirm) {
+            MonolithDialog(
+                onDismissRequest = { showClearHistoryConfirm = false },
+                title = "Chatverlauf löschen",
+                dismissLabel = "Abbrechen",
+                onDismissClick = { showClearHistoryConfirm = false },
+                confirmLabel = "Alle löschen",
+                onConfirmClick = {
+                    showClearHistoryConfirm = false
+                    AiChatHistoryStore.clearAll(context)
+                    historySessions = emptyList()
+                    startNewChat()
+                },
+            ) {
+                Text(
+                    "Möchtest du wirklich alle gespeicherten Chats unwiderruflich löschen?",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }
@@ -1596,6 +1616,19 @@ private fun ChatBubble(
                                         }
                                     }
                                 }
+                                if (message.modelLabel != null) {
+                                    val metaText = if (message.thinkingLabel != null) {
+                                        "${message.modelLabel} · ${message.thinkingLabel}"
+                                    } else {
+                                        message.modelLabel
+                                    }
+                                    Text(
+                                        text = metaText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1703,6 +1736,19 @@ private fun ChatBubble(
                                         }
                                     }
                                 }
+                                if (message.modelLabel != null) {
+                                    val metaText = if (message.thinkingLabel != null) {
+                                        "${message.modelLabel} · ${message.thinkingLabel}"
+                                    } else {
+                                        message.modelLabel
+                                    }
+                                    Text(
+                                        text = metaText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1803,7 +1849,7 @@ private fun ChatBubble(
                         }
                     }
 
-                    if (!isUser && !isError && !isStreamingThis && message.modelLabel != null) {
+                    if (!isUser && !isError && message.modelLabel != null) {
                         val metaText = if (message.thinkingLabel != null) {
                             "${message.modelLabel} · ${message.thinkingLabel}"
                         } else {
