@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.DefaultAppsStore
+import com.monolith.core.common.FolderHiddenPrefsStore
 import com.monolith.core.media.MpvEngine
+import com.monolith.core.media.PlaybackHistoryStore
 import com.monolith.core.media.PlayerSettingsStore
 import com.monolith.core.media.ThumbnailEngine
 import com.monolith.core.model.AppSettings
@@ -56,6 +58,9 @@ import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithSwitch
 import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
+import com.monolith.core.vfs.GoogleDriveAuthManager
+import com.monolith.core.vfs.SmbConnectionStore
+import com.monolith.feature.explorer.ai.AiChatHistoryStore
 import com.monolith.feature.explorer.downloader.DownloaderSettingsStore
 import kotlin.math.roundToInt
 
@@ -423,15 +428,21 @@ fun SettingsScreen(
                         AppSettingsStore.update { AppSettings() }
                         AiSettingsStore.init(context)
                         AiSettingsStore.resetAll()
+                        AiChatHistoryStore.clearAll(context)
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
                         MpvEngine.setSubtitleSize(defaultPlayer.subtitleSize)
+                        PlaybackHistoryStore.init(context)
+                        PlaybackHistoryStore.clearAll()
+                        FolderHiddenPrefsStore.clearAll(context)
+                        SmbConnectionStore.clearAll(context)
+                        GoogleDriveAuthManager.clearAllLocalAccounts(context)
                         DownloaderSettingsStore.init(context)
                         DownloaderSettingsStore.resetToDefaults()
                     },
                 ) {
                     Text(
-                        "Alle App-Einstellungen werden auf ihre Standardwerte zurückgesetzt. Gespeicherte Standard-Apps bleiben erhalten.",
+                        "Alle App-, KI-, Player-, Downloader- und Verbindungseinstellungen sowie Chat- und Wiedergabeverläufe werden zurückgesetzt. Gespeicherte Standard-Apps und Downloads bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

@@ -58,4 +58,8 @@ object PlaybackHistoryStore {
             apply()
         }
     }
+
+    fun clearAll() {
+        prefs?.edit()?.clear()?.apply()
+    }
 }

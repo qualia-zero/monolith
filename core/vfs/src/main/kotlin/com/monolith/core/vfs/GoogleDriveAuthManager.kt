@@ -170,4 +170,11 @@ object GoogleDriveAuthManager {
                 null
             }
         }
+
+    fun clearAllLocalAccounts(context: Context) {
+        prefs(context).edit().clear().apply()
+        runCatching {
+            GoogleSignIn.getClient(context, buildSignInOptions()).signOut()
+        }
+    }
 }

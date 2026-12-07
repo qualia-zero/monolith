@@ -175,4 +175,8 @@ object SmbConnectionStore {
         }
         prefs(context).edit().putString(KEY_SERVERS_JSON, arr.toString()).apply()
     }
+
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
 }
