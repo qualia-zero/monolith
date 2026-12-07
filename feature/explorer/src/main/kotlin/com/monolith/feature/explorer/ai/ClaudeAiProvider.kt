@@ -59,6 +59,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Sonnet 4",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
+            folder = "Claude Sonnet",
             capabilities = claudeCapabilities(true),
         ),
         AiModelOption(
@@ -66,6 +67,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Opus 4",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
+            folder = "Claude Opus",
             capabilities = claudeCapabilities(true),
         ),
         AiModelOption(
@@ -73,6 +75,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude 3.7 Sonnet",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
+            folder = "Claude Sonnet",
             capabilities = claudeCapabilities(true),
         ),
         AiModelOption(
@@ -80,11 +83,22 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude 3.5 Haiku",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
+            folder = "Claude Haiku",
             capabilities = claudeCapabilities(false),
         ),
     )
 
     override fun fallbackModels(): List<AiModelOption> = FALLBACK_MODELS
+
+    internal fun classifyClaudeFolder(id: String): String {
+        val lower = id.lowercase()
+        return when {
+            lower.contains("opus") -> "Claude Opus"
+            lower.contains("sonnet") -> "Claude Sonnet"
+            lower.contains("haiku") -> "Claude Haiku"
+            else -> "Claude"
+        }
+    }
 
     override fun getCachedModels(account: AiProviderAccount): List<AiModelOption>? {
         if (account.apiKey.isBlank()) return null
@@ -137,11 +151,12 @@ object ClaudeAiProvider : AiProvider {
                                 label = label,
                                 providerType = AiProviderType.CLAUDE,
                                 family = AiModelFamily.CLAUDE,
+                                folder = classifyClaudeFolder(id),
                                 capabilities = claudeCapabilities(supportsThinking),
                             ),
                         )
                     }
-                }
+                }.sortedWith(compareBy<AiModelOption> { it.folder }.thenBy { it.label.lowercase() })
                 if (parsed.isEmpty()) {
                     throw IllegalStateException("Keine Claude-Modelle gefunden.")
                 }

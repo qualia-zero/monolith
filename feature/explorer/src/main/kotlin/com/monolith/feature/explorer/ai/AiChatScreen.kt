@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -105,6 +107,7 @@ import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
 import com.monolith.core.ui.components.MonolithFilterChip
+import com.monolith.core.ui.components.MonolithSwitch
 import com.monolith.core.ui.components.monolithMenuBackdrop
 import com.monolith.core.ui.components.monolithSelectedDialogOptionColor
 import com.monolith.core.ui.haptics.MonolithHaptics
@@ -248,8 +251,9 @@ fun AiChatScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var attachMenuExpanded by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
-    var selectedModelFamily by remember { mutableStateOf<AiModelFamily?>(null) }
-    var showThinkingDialog by remember { mutableStateOf(false) }
+    var selectedModelFolder by remember { mutableStateOf<String?>(null) }
+    var modelSearchQuery by remember { mutableStateOf("") }
+    var thinkingMenuExpanded by remember { mutableStateOf(false) }
     var showImageFormatDialog by remember { mutableStateOf(false) }
     var showNewChatConfirm by remember { mutableStateOf(false) }
     var showMissingKeyPopup by remember { mutableStateOf(false) }
@@ -516,10 +520,11 @@ fun AiChatScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Dynamic quick-capabilities bar in chat (only capabilities supported by active model)
+                    // Dynamic function chips in chat (only capabilities supported by active model)
                     val showCapabilityBar = caps.supportsImageOutput ||
                         caps.supportsWebSearch ||
-                        caps.supportedThinkingLevels.isNotEmpty()
+                        caps.supportsUrlContext ||
+                        caps.supportsCodeExecution
                     if (showCapabilityBar) {
                         Row(
                             modifier = Modifier
@@ -548,13 +553,24 @@ fun AiChatScreen(
                                     label = { Text("Web-Suche") },
                                 )
                             }
-                            if (caps.supportedThinkingLevels.isNotEmpty()) {
-                                val thinkLabel = currentThinkingOption?.label ?: "API-Standard"
+                            if (caps.supportsUrlContext) {
                                 MonolithFilterChip(
-                                    selected = currentThinkingOption != null,
+                                    selected = aiSettings.urlContextEnabled,
                                     shape = LocalMonolithButtonShape.current,
-                                    onClick = { showThinkingDialog = true },
-                                    label = { Text("Denken: $thinkLabel") },
+                                    onClick = {
+                                        AiSettingsStore.update { it.copy(urlContextEnabled = !it.urlContextEnabled) }
+                                    },
+                                    label = { Text("URL-Kontext") },
+                                )
+                            }
+                            if (caps.supportsCodeExecution) {
+                                MonolithFilterChip(
+                                    selected = aiSettings.codeExecutionEnabled,
+                                    shape = LocalMonolithButtonShape.current,
+                                    onClick = {
+                                        AiSettingsStore.update { it.copy(codeExecutionEnabled = !it.codeExecutionEnabled) }
+                                    },
+                                    label = { Text("Code") },
                                 )
                             }
                         }
@@ -729,51 +745,169 @@ fun AiChatScreen(
                 }
             },
         ) { innerPadding ->
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (messages.isNotEmpty()) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = LocalMonolithButtonShape.current,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.clickable { showModelDialog = true },
                     ) {
-                        items(messages, key = { it.id }) { msg ->
-                            ChatBubble(
-                                message = msg,
-                                isStreamingThis = isStreaming && msg.id == messages.lastOrNull()?.id && msg.role == ChatRole.ASSISTANT,
-                                onOpenImage = onOpenImage,
-                                onSaveGeneratedImage = { media ->
-                                    scope.launch {
-                                        val savedPath = withContext(Dispatchers.IO) {
-                                            saveImageToPictures(context, media)
-                                        }
-                                        if (savedPath != null) {
-                                            snackbarHostState.showSnackbar("Bild gespeichert: $savedPath")
-                                        } else {
-                                            snackbarHostState.showSnackbar("Bild konnte nicht gespeichert werden.")
-                                        }
-                                    }
-                                },
-                                onEditGeneratedImage = { media ->
-                                    val file = File(media.localPath)
-                                    if (file.exists()) {
-                                        pendingAttachments.add(
-                                            AiAttachment(
-                                                id = UUID.randomUUID().toString(),
-                                                fileName = media.fileName,
-                                                mimeType = media.mimeType,
-                                                kind = AiAttachmentKind.IMAGE,
-                                                localPath = media.localPath,
-                                                sizeBytes = file.length(),
-                                            ),
-                                        )
-                                    }
-                                },
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = currentModelOption.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            Icon(
+                                imageVector = Icons.Outlined.ExpandMore,
+                                contentDescription = "Modell wählen",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (caps.supportedThinkingLevels.isNotEmpty()) {
+                        Box {
+                            val isCustomThinking = currentThinkingOption != null
+                            Surface(
+                                shape = LocalMonolithButtonShape.current,
+                                color = if (isCustomThinking) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isCustomThinking) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                                modifier = Modifier.clickable { thinkingMenuExpanded = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = currentThinkingOption?.label ?: "Denkaufwand",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isCustomThinking) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.ExpandMore,
+                                        contentDescription = "Denkaufwand wählen",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = if (isCustomThinking) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = thinkingMenuExpanded,
+                                onDismissRequest = { thinkingMenuExpanded = false },
+                            ) {
+                                caps.supportedThinkingLevels.forEach { option ->
+                                    val isSelected = aiSettings.thinkingLevel == option.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = option.label,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            )
+                                        },
+                                        onClick = {
+                                            thinkingMenuExpanded = false
+                                            val next = if (isSelected) "" else option.id
+                                            AiSettingsStore.update { it.copy(thinkingLevel = next) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    if (messages.isNotEmpty()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(messages, key = { it.id }) { msg ->
+                                ChatBubble(
+                                    message = msg,
+                                    isStreamingThis = isStreaming && msg.id == messages.lastOrNull()?.id && msg.role == ChatRole.ASSISTANT,
+                                    onOpenImage = onOpenImage,
+                                    onSaveGeneratedImage = { media ->
+                                        scope.launch {
+                                            val savedPath = withContext(Dispatchers.IO) {
+                                                saveImageToPictures(context, media)
+                                            }
+                                            if (savedPath != null) {
+                                                snackbarHostState.showSnackbar("Bild gespeichert: $savedPath")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Bild konnte nicht gespeichert werden.")
+                                            }
+                                        }
+                                    },
+                                    onEditGeneratedImage = { media ->
+                                        val file = File(media.localPath)
+                                        if (file.exists()) {
+                                            pendingAttachments.add(
+                                                AiAttachment(
+                                                    id = UUID.randomUUID().toString(),
+                                                    fileName = media.fileName,
+                                                    mimeType = media.mimeType,
+                                                    kind = AiAttachmentKind.IMAGE,
+                                                    localPath = media.localPath,
+                                                    sizeBytes = file.length(),
+                                                ),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -816,22 +950,10 @@ fun AiChatScreen(
             onDismiss = { starMenuExpanded = false },
         )
 
-        val shortModel = currentModelOption.label.removePrefix("Gemini ")
-        val modelSubtitle = if (currentThinkingOption != null) {
-            "($shortModel · ${currentThinkingOption.label})"
-        } else {
-            "($shortModel)"
-        }
         MonolithCornerMenuOverlay(
             expanded = menuExpanded,
             anchorCenter = menuAnchorCenter,
             items = listOf(
-                CornerMenuItem(
-                    id = "model",
-                    label = "Modell",
-                    subtitle = modelSubtitle,
-                    onClick = { showModelDialog = true },
-                ),
                 CornerMenuItem(
                     id = "new_chat",
                     label = "Neuer Chat",
@@ -905,41 +1027,56 @@ fun AiChatScreen(
     }
 
     if (showModelDialog) {
-        val groupedModels = remember(availableModels) {
-            AiModelFamily.entries.mapNotNull { family ->
-                val modelsInFamily = availableModels.filter { it.family == family }
-                if (modelsInFamily.isEmpty()) null else family to modelsInFamily
+        val groupedByFolder = remember(availableModels) {
+            availableModels
+                .groupBy { it.folder }
+                .entries
+                .map { it.key to it.value }
+        }
+        val query = modelSearchQuery.trim()
+        val searchMatches = remember(availableModels, query) {
+            if (query.isEmpty()) {
+                emptyList()
+            } else {
+                val q = query.lowercase()
+                availableModels.filter {
+                    it.label.lowercase().contains(q) ||
+                        it.id.lowercase().contains(q) ||
+                        it.folder.lowercase().contains(q)
+                }
             }
         }
-        val activeFamily = selectedModelFamily
+        val activeFolder = selectedModelFolder
         MonolithDialog(
             onDismissRequest = {
                 showModelDialog = false
-                selectedModelFamily = null
+                selectedModelFolder = null
+                modelSearchQuery = ""
             },
-            title = activeFamily?.label ?: "Modell wählen",
+            title = activeFolder ?: "Modell wählen",
             dismissLabel = when {
-                activeFamily != null -> "Zurück"
+                activeFolder != null -> "Zurück"
                 activeAccount != null -> "Aktualisieren"
                 else -> null
             },
             onDismissClick = when {
-                activeFamily != null -> {
-                    { selectedModelFamily = null }
+                activeFolder != null -> {
+                    { selectedModelFolder = null }
                 }
                 activeAccount != null -> {
                     { refreshModels(forceRefresh = true) }
                 }
                 else -> null
             },
-            dismissEnabled = activeFamily != null || !isLoadingModels,
+            dismissEnabled = activeFolder != null || !isLoadingModels,
             confirmLabel = "Schließen",
             onConfirmClick = {
                 showModelDialog = false
-                selectedModelFamily = null
+                selectedModelFolder = null
+                modelSearchQuery = ""
             },
         ) {
-            if (aiSettings.accounts.size > 1 && activeFamily == null) {
+            if (aiSettings.accounts.size > 1 && activeFolder == null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -950,11 +1087,40 @@ fun AiChatScreen(
                         MonolithFilterChip(
                             selected = acc.id == activeAccount?.id,
                             shape = LocalMonolithButtonShape.current,
-                            onClick = { AiSettingsStore.selectAccount(acc.id) },
+                            onClick = {
+                                selectedModelFolder = null
+                                AiSettingsStore.selectAccount(acc.id)
+                            },
                             label = { Text(acc.label) },
                         )
                     }
                 }
+            }
+
+            if (activeFolder == null) {
+                OutlinedTextField(
+                    value = modelSearchQuery,
+                    onValueChange = { modelSearchQuery = it },
+                    placeholder = { Text("Modell suchen…") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        if (modelSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { modelSearchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Leeren",
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             if (isLoadingModels) {
@@ -984,27 +1150,50 @@ fun AiChatScreen(
                 )
             }
 
-            if (activeFamily == null) {
-                if (groupedModels.size == 1) {
-                    groupedModels.first().second.forEach { option ->
+            if (query.isNotEmpty() && activeFolder == null) {
+                if (searchMatches.isEmpty()) {
+                    Text(
+                        text = "Keine passenden Modelle gefunden.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    searchMatches.forEach { option ->
+                        MonolithDialogOption(
+                            label = option.label,
+                            subtitle = option.folder,
+                            selected = currentModelOption.id == option.id,
+                            onClick = {
+                                AiSettingsStore.update { it.copy(modelId = option.id, thinkingLevel = "") }
+                                showModelDialog = false
+                                selectedModelFolder = null
+                                modelSearchQuery = ""
+                            },
+                        )
+                    }
+                }
+            } else if (activeFolder == null) {
+                if (groupedByFolder.size == 1) {
+                    groupedByFolder.first().second.forEach { option ->
                         MonolithDialogOption(
                             label = option.label,
                             selected = currentModelOption.id == option.id,
                             onClick = {
-                                AiSettingsStore.update { it.copy(modelId = option.id) }
+                                AiSettingsStore.update { it.copy(modelId = option.id, thinkingLevel = "") }
                                 showModelDialog = false
+                                modelSearchQuery = ""
                             },
                         )
                     }
                 } else {
-                    groupedModels.forEach { (family, modelsInFamily) ->
-                        val isFamilyActive = currentModelOption.family == family
-                        val countText = if (modelsInFamily.size == 1) {
+                    groupedByFolder.forEach { (folderName, modelsInFolder) ->
+                        val isFolderActive = currentModelOption.folder == folderName
+                        val countText = if (modelsInFolder.size == 1) {
                             "1 Modell"
                         } else {
-                            "${modelsInFamily.size} Modelle"
+                            "${modelsInFolder.size} Modelle"
                         }
-                        val folderSubtitle = if (isFamilyActive) {
+                        val folderSubtitle = if (isFolderActive) {
                             "$countText · ${currentModelOption.label.removePrefix("Gemini ")}"
                         } else {
                             countText
@@ -1012,14 +1201,14 @@ fun AiChatScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = CutCornerShape(8.dp),
-                            color = if (isFamilyActive) {
+                            color = if (isFolderActive) {
                                 monolithSelectedDialogOptionColor()
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                             border = BorderStroke(
-                                width = if (isFamilyActive) 1.3.dp else 1.dp,
-                                color = if (isFamilyActive) {
+                                width = if (isFolderActive) 1.3.dp else 1.dp,
+                                color = if (isFolderActive) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.outlineVariant
@@ -1029,7 +1218,7 @@ fun AiChatScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { selectedModelFamily = family }
+                                    .clickable { selectedModelFolder = folderName }
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1037,7 +1226,7 @@ fun AiChatScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Folder,
                                     contentDescription = null,
-                                    tint = if (isFamilyActive) {
+                                    tint = if (isFolderActive) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -1046,9 +1235,9 @@ fun AiChatScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = family.label,
+                                        text = folderName,
                                         style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isFamilyActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontWeight = if (isFolderActive) FontWeight.SemiBold else FontWeight.Normal,
                                     )
                                     Text(
                                         text = folderSubtitle,
@@ -1069,47 +1258,19 @@ fun AiChatScreen(
                     }
                 }
             } else {
-                val modelsInFamily = groupedModels.firstOrNull { it.first == activeFamily }?.second.orEmpty()
-                modelsInFamily.forEach { option ->
+                val modelsInFolder = groupedByFolder.firstOrNull { it.first == activeFolder }?.second.orEmpty()
+                modelsInFolder.forEach { option ->
                     MonolithDialogOption(
                         label = option.label,
                         selected = currentModelOption.id == option.id,
                         onClick = {
-                            AiSettingsStore.update { it.copy(modelId = option.id) }
+                            AiSettingsStore.update { it.copy(modelId = option.id, thinkingLevel = "") }
                             showModelDialog = false
-                            selectedModelFamily = null
+                            selectedModelFolder = null
+                            modelSearchQuery = ""
                         },
                     )
                 }
-            }
-        }
-    }
-
-    if (showThinkingDialog) {
-        val supportedLevels = currentModelOption.capabilities.supportedThinkingLevels
-        MonolithDialog(
-            onDismissRequest = { showThinkingDialog = false },
-            title = "Denkaufwand",
-            confirmLabel = "Schließen",
-            onConfirmClick = { showThinkingDialog = false },
-        ) {
-            MonolithDialogOption(
-                label = "API-Standard",
-                selected = aiSettings.thinkingLevel.isBlank(),
-                onClick = {
-                    AiSettingsStore.update { it.copy(thinkingLevel = "") }
-                    showThinkingDialog = false
-                },
-            )
-            supportedLevels.forEach { option ->
-                MonolithDialogOption(
-                    label = option.label,
-                    selected = aiSettings.thinkingLevel == option.id,
-                    onClick = {
-                        AiSettingsStore.update { it.copy(thinkingLevel = option.id) }
-                        showThinkingDialog = false
-                    },
-                )
             }
         }
     }
@@ -1165,6 +1326,34 @@ fun AiChatScreen(
                         )
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                ) {
+                    Text(
+                        text = "Text & Bild kombinieren",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = "Erlaubt neben generierten Bildern auch begleitende Textantworten.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                MonolithSwitch(
+                    checked = aiSettings.imageIncludeText,
+                    onCheckedChange = { enabled ->
+                        AiSettingsStore.update { it.copy(imageIncludeText = enabled) }
+                    },
+                )
             }
         }
     }

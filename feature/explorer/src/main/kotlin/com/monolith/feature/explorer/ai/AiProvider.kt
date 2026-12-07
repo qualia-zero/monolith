@@ -50,6 +50,7 @@ data class AiModelOption(
     val providerType: AiProviderType,
     val description: String = "",
     val family: AiModelFamily = AiModelFamily.CHAT,
+    val folder: String = family.label,
     val capabilities: AiModelCapabilities = AiModelCapabilities(),
 )
 

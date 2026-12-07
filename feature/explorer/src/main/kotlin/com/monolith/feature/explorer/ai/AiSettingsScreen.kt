@@ -354,99 +354,7 @@ fun AiSettingsScreen(
 
             HorizontalDivider(thickness = 0.5.dp)
 
-            // 4. Online-Werkzeuge
-            Text(
-                text = "Online-Werkzeuge",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            Text(
-                text = "Diese Funktionen werden im Chat genutzt, sofern sie vom gewählten Modell unterstützt werden.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            AiSwitchRow(
-                title = "Web-Suche",
-                subtitle = "Ermöglicht der KI den Abruf aktueller Informationen aus dem Web.",
-                checked = aiSettings.webSearchEnabled,
-                onCheckedChange = { enabled ->
-                    AiSettingsStore.update { it.copy(webSearchEnabled = enabled) }
-                },
-            )
-
-            AiSwitchRow(
-                title = "URL-Kontext",
-                subtitle = "Erlaubt das direkte Auslesen von verlinkten Webseiten.",
-                checked = aiSettings.urlContextEnabled,
-                onCheckedChange = { enabled ->
-                    AiSettingsStore.update { it.copy(urlContextEnabled = enabled) }
-                },
-            )
-
-            AiSwitchRow(
-                title = "Code-Ausführung",
-                subtitle = "Erlaubt dem Modell das Ausführen von Code auf Serverseite.",
-                checked = aiSettings.codeExecutionEnabled,
-                onCheckedChange = { enabled ->
-                    AiSettingsStore.update { it.copy(codeExecutionEnabled = enabled) }
-                },
-            )
-
-            HorizontalDivider(thickness = 0.5.dp)
-
-            // 5. Bildgenerierung
-            Text(
-                text = "Bildgenerierung",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            Text(
-                text = "Seitenverhältnis",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val ratios = listOf("" to "API-Standard") + GeminiAiProvider.NANO_BANANA_ASPECT_RATIOS.map { it to it }
-                ratios.forEach { (value, label) ->
-                    MonolithFilterChip(
-                        selected = aiSettings.imageAspectRatio == value,
-                        shape = LocalMonolithButtonShape.current,
-                        onClick = { AiSettingsStore.update { it.copy(imageAspectRatio = value) } },
-                        label = { Text(label) },
-                    )
-                }
-            }
-
-            Text(
-                text = "Auflösung",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val sizes = listOf("" to "API-Standard", "1K" to "1K", "2K" to "2K", "4K" to "4K")
-                sizes.forEach { (value, label) ->
-                    MonolithFilterChip(
-                        selected = aiSettings.imageSize == value,
-                        shape = LocalMonolithButtonShape.current,
-                        onClick = { AiSettingsStore.update { it.copy(imageSize = value) } },
-                        label = { Text(label) },
-                    )
-                }
-            }
-
-            AiSwitchRow(
-                title = "Text & Bild kombinieren",
-                subtitle = "Erlaubt neben generierten Bildern auch begleitende Textantworten.",
-                checked = aiSettings.imageIncludeText,
-                onCheckedChange = { enabled ->
-                    AiSettingsStore.update { it.copy(imageIncludeText = enabled) }
-                },
-            )
-
-            HorizontalDivider(thickness = 0.5.dp)
-
-            // 6. Generierungsparameter
+            // 4. Generierungsparameter
             Text(
                 text = "Generierungsparameter",
                 style = MaterialTheme.typography.labelLarge,
@@ -458,29 +366,6 @@ fun AiSettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Text(
-                text = "Denkaufwand",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val levels = listOf(
-                    "" to "API-Standard",
-                    "minimal" to "Minimal",
-                    "low" to "Niedrig",
-                    "medium" to "Mittel",
-                    "high" to "Hoch",
-                    "xhigh" to "Sehr hoch",
-                )
-                levels.forEach { (value, label) ->
-                    MonolithFilterChip(
-                        selected = aiSettings.thinkingLevel == value,
-                        shape = LocalMonolithButtonShape.current,
-                        onClick = { AiSettingsStore.update { it.copy(thinkingLevel = value) } },
-                        label = { Text(label) },
-                    )
-                }
-            }
 
             // Temperatur
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
