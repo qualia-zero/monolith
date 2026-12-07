@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -35,9 +36,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Stop
@@ -93,6 +96,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -104,9 +108,9 @@ import com.monolith.core.model.ThemeMode
 import com.monolith.core.ui.components.CornerMenuItem
 import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
-import com.monolith.core.ui.components.monolithMenuBackdrop
-import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.components.MonolithDialogOption
+import com.monolith.core.ui.components.monolithMenuBackdrop
+import com.monolith.core.ui.components.monolithSelectedDialogOptionColor
 import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
@@ -229,6 +233,7 @@ fun AiChatScreen(
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showModelDialog by remember { mutableStateOf(false) }
+    var selectedModelFamily by remember { mutableStateOf<GeminiModelFamily?>(null) }
     var showThinkingDialog by remember { mutableStateOf(false) }
     var showSystemPromptDialog by remember { mutableStateOf(false) }
     var showNewChatConfirm by remember { mutableStateOf(false) }
@@ -685,18 +690,39 @@ fun AiChatScreen(
     }
 
     if (showModelDialog) {
+        val groupedModels = remember(availableModels) {
+            GeminiModelFamily.entries.mapNotNull { family ->
+                val modelsInFamily = availableModels.filter { it.family == family }
+                if (modelsInFamily.isEmpty()) null else family to modelsInFamily
+            }
+        }
+        val activeFamily = selectedModelFamily
         MonolithDialog(
-            onDismissRequest = { showModelDialog = false },
-            title = "Modell wählen",
-            dismissLabel = if (apiKey.isNotBlank()) "Aktualisieren" else null,
-            onDismissClick = if (apiKey.isNotBlank()) {
-                { refreshModels(forceRefresh = true) }
-            } else {
-                null
+            onDismissRequest = {
+                showModelDialog = false
+                selectedModelFamily = null
             },
-            dismissEnabled = !isLoadingModels,
+            title = activeFamily?.label ?: "Modell wählen",
+            dismissLabel = when {
+                activeFamily != null -> "Zurück"
+                apiKey.isNotBlank() -> "Aktualisieren"
+                else -> null
+            },
+            onDismissClick = when {
+                activeFamily != null -> {
+                    { selectedModelFamily = null }
+                }
+                apiKey.isNotBlank() -> {
+                    { refreshModels(forceRefresh = true) }
+                }
+                else -> null
+            },
+            dismissEnabled = activeFamily != null || !isLoadingModels,
             confirmLabel = "Schließen",
-            onConfirmClick = { showModelDialog = false },
+            onConfirmClick = {
+                showModelDialog = false
+                selectedModelFamily = null
+            },
         ) {
             if (isLoadingModels) {
                 Row(
@@ -725,24 +751,99 @@ fun AiChatScreen(
                 )
             }
 
-            availableModels.forEach { option ->
-                MonolithDialogOption(
-                    label = option.label,
-                    selected = currentModelOption.id == option.id,
-                    onClick = {
-                        val preselectedLevel = option.defaultThinkingLevel
-                        AppSettingsStore.update {
-                            it.copy(
-                                aiModelId = option.id,
-                                aiThinkingLevel = preselectedLevel,
+            if (activeFamily == null) {
+                groupedModels.forEach { (family, modelsInFamily) ->
+                    val isFamilyActive = currentModelOption.family == family
+                    val countText = if (modelsInFamily.size == 1) {
+                        "1 Modell"
+                    } else {
+                        "${modelsInFamily.size} Modelle"
+                    }
+                    val folderSubtitle = if (isFamilyActive) {
+                        "$countText · ${currentModelOption.label.removePrefix("Gemini ")}"
+                    } else {
+                        countText
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CutCornerShape(8.dp),
+                        color = if (isFamilyActive) {
+                            monolithSelectedDialogOptionColor()
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            width = if (isFamilyActive) 1.3.dp else 1.dp,
+                            color = if (isFamilyActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedModelFamily = family }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = if (isFamilyActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = family.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isFamilyActive) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                Text(
+                                    text = folderSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        showModelDialog = false
-                        if (option.supportedThinkingLevels.isNotEmpty()) {
-                            showThinkingDialog = true
-                        }
-                    },
-                )
+                    }
+                }
+            } else {
+                val modelsInFamily = groupedModels.firstOrNull { it.first == activeFamily }?.second.orEmpty()
+                modelsInFamily.forEach { option ->
+                    MonolithDialogOption(
+                        label = option.label,
+                        selected = currentModelOption.id == option.id,
+                        onClick = {
+                            val preselectedLevel = option.defaultThinkingLevel
+                            AppSettingsStore.update {
+                                it.copy(
+                                    aiModelId = option.id,
+                                    aiThinkingLevel = preselectedLevel,
+                                )
+                            }
+                            showModelDialog = false
+                            selectedModelFamily = null
+                            if (option.supportedThinkingLevels.isNotEmpty()) {
+                                showThinkingDialog = true
+                            }
+                        },
+                    )
+                }
             }
         }
     }
