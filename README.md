@@ -1,8 +1,8 @@
 # Monolith
 
-**Monolith** (`com.monolith.app`) is a native Android file manager, unified media suite, archive toolset, media downloader, and local-first AI workspace built with **Kotlin**, **Jetpack Compose (Material 3)**, and a multi-module Gradle architecture.
+**Monolith** (`com.monolith.app`) is a native Android file manager, unified media suite, archive toolset, media downloader, and integrated multi-provider AI workspace built with **Kotlin**, **Jetpack Compose (Material 3)**, and a multi-module Gradle architecture.
 
-> **Language Note:** The app UI is currently available in **German** only.
+> **Language Note:** The app UI is currently available in **German only** (an English localization may be added in the future).
 
 ## Highlights
 
@@ -32,8 +32,8 @@
   - Powered by `libmpv` / FFmpeg (`arm64-v8a`) with hardware decoding, track/subtitle selection, speed control, optional double-tap gesture controls, 128 MiB stream caching, picture-in-picture, background playback, and `MediaPlaybackService` system controls with 480p `ARGB_8888` thumbnails.
 - **Built-in Viewers (`:feature:viewers`):**
   - Text editor and image viewer, plus "Open With" system app discovery and default-app associations.
-- **Integrated Gemini AI Chat (`:feature:explorer`):**
-  - Selectable Gemini models (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`) with configurable thinking levels, streaming responses, collapsible thinking & tool-call traces, Markdown rendering, multi-API-key management, and customizable two-section base system prompt (`# Rolle & Verhalten` / `# Umgebung & Werkzeuge`).
+- **Integrated Multi-Provider AI Chat (`:feature:explorer`):**
+  - Supports **Google Gemini** (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.5-flash-lite`, plus **Nano Banana** image models `gemini-nano-banana-2.1`, `gemini-3-pro-image`, `gemini-3.1-flash-lite-image`), **Anthropic Claude**, and **OpenAI-compatible** providers with configurable thinking levels, persistent chat history, streaming responses, collapsible thinking & tool-call timelines, Markdown rendering, multi-API-key/account management, and a customizable two-section base system prompt (`# Rolle & Verhalten` / `# Umgebung & Werkzeuge`).
   - Built-in read-only explorer tools (`list_directory`, `read_text_file`, `get_file_info`, `search_files`, `list_archive_contents`), plus opt-in experimental write/edit tools (`write_text_file`, `edit_text_file`, `create_directory`, `move_or_rename_path`, `delete_path`) and gated Android terminal access (`run_terminal_command` via `/system/bin/sh`).
 - **Design & Tactile Polish (`:core:ui`):**
   - **Obsidian** (textured stone aesthetic, cut-corner geometry, unified `MonolithDialog` & `MonolithStarMenu`) and **Phosphor** themes with Day/Night modes and granular per-action haptic feedback (`Ordner öffnen`, `Monolith-Menü öffnen`, `Gedrückthalten`, `Schalter umlegen`, `Pfad-Navigation`, `3-Punkte-Menü öffnen`, `Datei öffnen`, `Aktualisieren`).
@@ -46,7 +46,7 @@
 - `:core:ui` — Material 3 themes (`Obsidian`, `Phosphor`), `MonolithDialog`, `MonolithStarMenu`, `MonolithSwitch`, `MonolithRefreshIndicator`, and `MonolithHaptics`
 - `:core:vfs` — Virtual filesystem abstraction (`VfsProvider`), `LocalVfsProvider`, `GoogleDriveVfsProvider`, `GoogleDriveAuthManager`, `SmbVfsProvider`, `SmbConnectionStore`, `SmbNetworkDiscovery`, `SmbStreamProxy`, and `FileTransferService`
 - `:core:media` — `libmpv` / FFmpeg (`arm64-v8a`) JNI bridge (`is.xyz.mpv.MPVLib`), `MpvEngine`, `MediaPlaybackService`, and `ThumbnailEngine`
-- `:feature:explorer` — File explorer UI, archive manager, app manager, hierarchical storage analyzer, `yt-dlp` media downloader, Gemini AI chat, and settings & haptics customization
+- `:feature:explorer` — File explorer UI, archive manager, app manager, hierarchical storage analyzer, `yt-dlp` media downloader, multi-provider AI chat, and settings & haptics customization
 - `:feature:viewers` — Built-in viewers (Text Editor, Image Viewer)
 - `:feature:player` — `libmpv` video & audio player UI
 
