@@ -409,22 +409,12 @@ fun SettingsScreen(
             HorizontalDivider(thickness = 0.5.dp)
 
             var showResetUsageConfirm by remember { mutableStateOf(false) }
-            val usageCount = fileAccessHistory.size
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Nutzungsverlauf",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = if (usageCount == 1) {
-                        "1 gespeicherter Dateizugriff für die Sortierung nach Nutzung."
-                    } else {
-                        "$usageCount gespeicherte Dateizugriffe für die Sortierung nach Nutzung."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(
                     onClick = { showResetUsageConfirm = true },
@@ -448,7 +438,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        "Alle gespeicherten Zugriffszeitstempel für die Sortierung nach Nutzung ($usageCount Einträge) werden gelöscht.",
+                        "Alle gespeicherten Zugriffszeitstempel für die Sortierung nach Nutzung werden gelöscht.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -458,12 +448,19 @@ fun SettingsScreen(
 
             var showResetConfirm by remember { mutableStateOf(false) }
 
-            OutlinedButton(
-                onClick = { showResetConfirm = true },
-                shape = LocalMonolithButtonShape.current,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("App-Einstellungen zurücksetzen")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "App-Einstellungen",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedButton(
+                    onClick = { showResetConfirm = true },
+                    shape = LocalMonolithButtonShape.current,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("App-Einstellungen zurücksetzen")
+                }
             }
 
             if (showResetConfirm) {
