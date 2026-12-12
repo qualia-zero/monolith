@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
+import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.FolderHiddenPrefsStore
 import com.monolith.core.media.MpvEngine
@@ -73,8 +74,10 @@ fun SettingsScreen(
     val view = LocalView.current
     AppSettingsStore.init(context)
     PlayerSettingsStore.init(context)
+    FileAccessHistoryStore.init(context)
     val appSettings by AppSettingsStore.settings.collectAsState()
     val settings by PlayerSettingsStore.settings.collectAsState()
+    val fileAccessHistory by FileAccessHistoryStore.history.collectAsState()
 
     var showHapticsSubmenu by remember { mutableStateOf(false) }
 
@@ -398,6 +401,54 @@ fun SettingsScreen(
                 ) {
                     Text(
                         "Alle zwischengespeicherten Vorschaubilder (${formatCacheSize(thumbBytes)}) werden gelöscht und bei Bedarf neu erstellt.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 0.5.dp)
+
+            var showResetUsageConfirm by remember { mutableStateOf(false) }
+            val usageCount = fileAccessHistory.size
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Nutzungsverlauf",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = if (usageCount == 1) {
+                        "1 gespeicherter Dateizugriff für die Sortierung nach Nutzung."
+                    } else {
+                        "$usageCount gespeicherte Dateizugriffe für die Sortierung nach Nutzung."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = { showResetUsageConfirm = true },
+                    shape = LocalMonolithButtonShape.current,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Nutzungsverlauf zurücksetzen")
+                }
+            }
+
+            if (showResetUsageConfirm) {
+                MonolithDialog(
+                    onDismissRequest = { showResetUsageConfirm = false },
+                    title = "Nutzungsverlauf zurücksetzen",
+                    dismissLabel = "Abbrechen",
+                    onDismissClick = { showResetUsageConfirm = false },
+                    confirmLabel = "Zurücksetzen",
+                    onConfirmClick = {
+                        showResetUsageConfirm = false
+                        FileAccessHistoryStore.clearAll()
+                    },
+                ) {
+                    Text(
+                        "Alle gespeicherten Zugriffszeitstempel für die Sortierung nach Nutzung ($usageCount Einträge) werden gelöscht.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
