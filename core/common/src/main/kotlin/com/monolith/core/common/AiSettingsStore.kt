@@ -14,6 +14,7 @@ import java.util.UUID
 
 object AiSettingsStore {
     private const val PREFS_NAME = "monolith_ai_settings"
+    private const val ACCOUNTS_PREFS_NAME = "monolith_ai_accounts"
     private const val LEGACY_PREFS_NAME = "monolith_app_settings"
     private const val KEY_MIGRATED_V2 = "migrated_from_app_settings_v2"
 
@@ -49,6 +50,9 @@ object AiSettingsStore {
     @Volatile
     private var prefs: SharedPreferences? = null
 
+    @Volatile
+    private var accountsPrefs: SharedPreferences? = null
+
     private val _settings = MutableStateFlow(AiSettings())
     val settings: StateFlow<AiSettings> = _settings.asStateFlow()
 
@@ -58,7 +62,9 @@ object AiSettingsStore {
             if (prefs != null) return
             val appCtx = context.applicationContext
             val sp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val accSp = appCtx.getSharedPreferences(ACCOUNTS_PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
+            accountsPrefs = accSp
             if (!sp.getBoolean(KEY_MIGRATED_V2, false)) {
                 val legacySp = appCtx.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
                 val migrated = migrateFromLegacy(legacySp)
@@ -66,7 +72,17 @@ object AiSettingsStore {
                 saveToPrefs(migrated)
                 sp.edit().putBoolean(KEY_MIGRATED_V2, true).apply()
             } else {
-                _settings.value = loadFromPrefs(sp)
+                if (!accSp.contains(KEY_ACCOUNTS) && sp.contains(KEY_ACCOUNTS)) {
+                    accSp.edit()
+                        .putString(KEY_ACCOUNTS, sp.getString(KEY_ACCOUNTS, null))
+                        .putString(KEY_ACTIVE_ACCOUNT_ID, sp.getString(KEY_ACTIVE_ACCOUNT_ID, null))
+                        .apply()
+                    sp.edit()
+                        .remove(KEY_ACCOUNTS)
+                        .remove(KEY_ACTIVE_ACCOUNT_ID)
+                        .apply()
+                }
+                _settings.value = loadFromPrefs(sp, accSp)
             }
         }
     }
@@ -241,10 +257,10 @@ object AiSettingsStore {
         }.getOrDefault(emptyList())
     }
 
-    private fun loadFromPrefs(sp: SharedPreferences): AiSettings {
+    private fun loadFromPrefs(sp: SharedPreferences, accSp: SharedPreferences): AiSettings {
         val defaults = AiSettings()
-        val accounts = parseAccountsJson(sp.getString(KEY_ACCOUNTS, null))
-        var activeId = sp.getString(KEY_ACTIVE_ACCOUNT_ID, null)
+        val accounts = parseAccountsJson(accSp.getString(KEY_ACCOUNTS, null))
+        var activeId = accSp.getString(KEY_ACTIVE_ACCOUNT_ID, null)
         if (activeId == null || accounts.none { it.id == activeId }) {
             activeId = accounts.firstOrNull()?.id
         }
@@ -285,10 +301,13 @@ object AiSettingsStore {
     }
 
     private fun saveToPrefs(value: AiSettings) {
+        accountsPrefs?.edit()
+            ?.putString(KEY_ACCOUNTS, serializeAccounts(value.accounts))
+            ?.putString(KEY_ACTIVE_ACCOUNT_ID, value.activeAccountId)
+            ?.apply()
+
         val editor = prefs?.edit() ?: return
         editor
-            .putString(KEY_ACCOUNTS, serializeAccounts(value.accounts))
-            .putString(KEY_ACTIVE_ACCOUNT_ID, value.activeAccountId)
             .putString(KEY_MODEL_ID, value.modelId)
             .putString(KEY_THINKING_LEVEL, value.thinkingLevel)
             .putString(KEY_INSTRUCTIONS, value.instructions)
