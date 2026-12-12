@@ -7,7 +7,7 @@ import com.monolith.core.model.VfsNode
 internal fun defaultSortOrderFor(sortBy: SortBy): SortOrder = when (sortBy) {
     SortBy.DATE_MODIFIED -> SortOrder.DESCENDING
     SortBy.SIZE -> SortOrder.DESCENDING
-    SortBy.LAST_OPENED -> SortOrder.DESCENDING
+    SortBy.LAST_OPENED -> SortOrder.ASCENDING
     SortBy.NAME -> SortOrder.ASCENDING
     SortBy.TYPE -> SortOrder.ASCENDING
 }
@@ -60,7 +60,7 @@ internal fun sortByLabel(sortBy: SortBy): String = when (sortBy) {
 internal fun sortOrderChipLabel(sortBy: SortBy, sortOrder: SortOrder): String = when (sortBy) {
     SortBy.DATE_MODIFIED -> if (sortOrder == SortOrder.DESCENDING) "Neueste zuerst" else "Älteste zuerst"
     SortBy.SIZE -> if (sortOrder == SortOrder.DESCENDING) "Größte zuerst" else "Kleinste zuerst"
-    SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt zuerst" else "Lange nicht mehr"
+    SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt zuerst" else "Lange her"
     SortBy.NAME, SortBy.TYPE -> if (sortOrder == SortOrder.ASCENDING) "A → Z" else "Z → A"
 }
 
@@ -71,7 +71,7 @@ internal fun sortSummaryLabel(sortBy: SortBy, sortOrder: SortOrder): String {
     val shortOrder = when (sortBy) {
         SortBy.DATE_MODIFIED -> if (sortOrder == SortOrder.DESCENDING) "Neueste" else "Älteste"
         SortBy.SIZE -> if (sortOrder == SortOrder.DESCENDING) "Größte" else "Kleinste"
-        SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt" else "Lange nicht"
+        SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt" else "Lange her"
         SortBy.NAME, SortBy.TYPE -> if (sortOrder == SortOrder.ASCENDING) "A–Z" else "Z–A"
     }
     return "(${sortByLabel(sortBy)} · $shortOrder)"

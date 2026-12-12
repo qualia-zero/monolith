@@ -1733,8 +1733,8 @@ fun ExplorerScreen(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             val directionChoices = when (sortBy) {
-                SortBy.DATE_MODIFIED, SortBy.SIZE, SortBy.LAST_OPENED -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
-                SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
+                SortBy.DATE_MODIFIED, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
+                SortBy.LAST_OPENED, SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
