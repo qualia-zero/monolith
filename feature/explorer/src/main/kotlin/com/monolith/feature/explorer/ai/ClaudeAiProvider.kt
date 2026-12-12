@@ -15,6 +15,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 object ClaudeAiProvider : AiProvider {
@@ -26,9 +27,24 @@ object ClaudeAiProvider : AiProvider {
     private const val DEFAULT_MAX_TOKENS = 8_192
     private const val TEXT_ATTACHMENT_MAX_CHARS = 32_000
 
+    private val THINKING_LOW = ThinkingLevelOption("low", "Niedrig")
+    private val THINKING_MEDIUM = ThinkingLevelOption("medium", "Mittel")
+    private val THINKING_HIGH = ThinkingLevelOption("high", "Hoch")
+    private val THINKING_XHIGH = ThinkingLevelOption("xhigh", "Sehr hoch")
+    private val THINKING_MAX = ThinkingLevelOption("max", "Maximum")
+
+    private val DATED_SNAPSHOT_REGEX = Regex("""-\d{8}(?:-|$)""")
+    private val VERSION_PAIR_REGEX = Regex("""(?:^|-)(\d+)[.-](\d+)(?:-|$)""")
+    private val VERSION_SINGLE_REGEX = Regex("""(?:^|-)(?:opus|sonnet|haiku)-(\d+)(?:-|$)|claude-(\d+)(?:-|$)""")
+
     private val modelsCache = ConcurrentHashMap<String, List<AiModelOption>>()
 
-    private fun claudeCapabilities(supportsThinking: Boolean = true) = AiModelCapabilities(
+    private fun claudeCapabilities(
+        thinkingLevels: List<ThinkingLevelOption> = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+        defaultThinkingLevelId: String = "",
+        usesAdaptiveThinking: Boolean = false,
+        maxOutputTokens: Int? = DEFAULT_MAX_TOKENS,
+    ) = AiModelCapabilities(
         supportsTextOutput = true,
         supportsImageOutput = false,
         supportsImageInput = true,
@@ -40,28 +56,38 @@ object ClaudeAiProvider : AiProvider {
         supportsWebSearch = false,
         supportsUrlContext = false,
         supportsCodeExecution = false,
-        supportedThinkingLevels = if (supportsThinking) {
-            listOf(
-                ThinkingLevelOption("low", "Niedrig"),
-                ThinkingLevelOption("medium", "Mittel"),
-                ThinkingLevelOption("high", "Hoch"),
-            )
-        } else {
-            emptyList()
-        },
+        supportedThinkingLevels = thinkingLevels,
+        defaultThinkingLevelId = defaultThinkingLevelId,
+        usesAdaptiveThinking = usesAdaptiveThinking,
         supportsServerSideHistory = false,
         maxTemperature = 1.0f,
-        defaultOutputTokenLimit = DEFAULT_MAX_TOKENS,
+        defaultOutputTokenLimit = maxOutputTokens,
     )
 
-    private val FALLBACK_MODELS = listOf(
+    private val FALLBACK_MODELS: List<AiModelOption> = listOf(
         AiModelOption(
-            id = "claude-sonnet-4-20250514",
-            label = "Claude Sonnet 4",
+            id = "claude-opus-4-6",
+            label = "Claude Opus 4.6",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Sonnet",
-            capabilities = claudeCapabilities(true),
+            folder = "Claude Opus",
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_MAX),
+                defaultThinkingLevelId = "high",
+                usesAdaptiveThinking = true,
+            ),
+        ),
+        AiModelOption(
+            id = "claude-opus-4-5-20251101",
+            label = "Claude Opus 4.5",
+            providerType = AiProviderType.CLAUDE,
+            family = AiModelFamily.CLAUDE,
+            folder = "Claude Opus",
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+            ),
         ),
         AiModelOption(
             id = "claude-opus-4-20250514",
@@ -69,15 +95,59 @@ object ClaudeAiProvider : AiProvider {
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
             folder = "Claude Opus",
-            capabilities = claudeCapabilities(true),
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+            ),
         ),
         AiModelOption(
-            id = "claude-3-7-sonnet-latest",
-            label = "Claude 3.7 Sonnet",
+            id = "claude-sonnet-4-6",
+            label = "Claude Sonnet 4.6",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
             folder = "Claude Sonnet",
-            capabilities = claudeCapabilities(true),
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_MAX),
+                defaultThinkingLevelId = "high",
+                usesAdaptiveThinking = true,
+            ),
+        ),
+        AiModelOption(
+            id = "claude-sonnet-4-5-20250929",
+            label = "Claude Sonnet 4.5",
+            providerType = AiProviderType.CLAUDE,
+            family = AiModelFamily.CLAUDE,
+            folder = "Claude Sonnet",
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+            ),
+        ),
+        AiModelOption(
+            id = "claude-sonnet-4-20250514",
+            label = "Claude Sonnet 4",
+            providerType = AiProviderType.CLAUDE,
+            family = AiModelFamily.CLAUDE,
+            folder = "Claude Sonnet",
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+            ),
+        ),
+        AiModelOption(
+            id = "claude-haiku-4-5-20251001",
+            label = "Claude Haiku 4.5",
+            providerType = AiProviderType.CLAUDE,
+            family = AiModelFamily.CLAUDE,
+            folder = "Claude Haiku",
+            capabilities = claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+            ),
         ),
         AiModelOption(
             id = "claude-3-5-haiku-latest",
@@ -85,7 +155,7 @@ object ClaudeAiProvider : AiProvider {
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
             folder = "Claude Haiku",
-            capabilities = claudeCapabilities(false),
+            capabilities = claudeCapabilities(thinkingLevels = emptyList()),
         ),
     )
 
@@ -99,6 +169,171 @@ object ClaudeAiProvider : AiProvider {
             lower.contains("haiku") -> "Claude Haiku"
             else -> "Claude"
         }
+    }
+
+    internal fun claudeFolderRank(folder: String): Int = when (folder) {
+        "Claude Opus" -> 0
+        "Claude Sonnet" -> 1
+        "Claude Haiku" -> 2
+        else -> 3
+    }
+
+    internal fun claudeVersionRank(id: String): Int {
+        val lower = id.lowercase()
+        val pairMatch = VERSION_PAIR_REGEX.find(lower)
+        if (pairMatch != null) {
+            val major = pairMatch.groupValues[1].toIntOrNull() ?: 0
+            val minor = pairMatch.groupValues[2].toIntOrNull() ?: 0
+            // Ignore 8-digit dates like 20250514 if matched accidentally
+            if (major < 100 && minor < 100) {
+                return major * 100 + minor
+            }
+        }
+        val singleMatch = VERSION_SINGLE_REGEX.find(lower)
+        if (singleMatch != null) {
+            val major = (singleMatch.groupValues[1].ifBlank { singleMatch.groupValues[2] }).toIntOrNull() ?: 0
+            if (major < 100) return major * 100
+        }
+        return 0
+    }
+
+    internal fun inferCapabilities(modelId: String): AiModelCapabilities {
+        val lower = modelId.lowercase()
+        val rank = claudeVersionRank(lower)
+        val maxTokens = when {
+            rank >= 400 || rank == 307 -> 16_384
+            else -> DEFAULT_MAX_TOKENS
+        }
+        return when {
+            rank >= 406 -> claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_MAX),
+                defaultThinkingLevelId = "high",
+                usesAdaptiveThinking = true,
+                maxOutputTokens = maxTokens,
+            )
+            rank >= 307 -> claudeCapabilities(
+                thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
+                defaultThinkingLevelId = "medium",
+                usesAdaptiveThinking = false,
+                maxOutputTokens = maxTokens,
+            )
+            else -> claudeCapabilities(
+                thinkingLevels = emptyList(),
+                maxOutputTokens = maxTokens,
+            )
+        }
+    }
+
+    internal data class RawClaudeModelDescriptor(
+        val id: String,
+        val displayName: String = "",
+        val maxTokens: Int? = null,
+        val hasCapabilities: Boolean = false,
+        val thinkingSupported: Boolean = false,
+        val adaptiveThinkingSupported: Boolean = false,
+        val effortSupported: Boolean = false,
+        val supportedEffortLevels: List<String> = emptyList(),
+    )
+
+    internal fun resolveModelCapabilities(descriptor: RawClaudeModelDescriptor): AiModelCapabilities {
+        if (!descriptor.hasCapabilities) {
+            val inferred = inferCapabilities(descriptor.id)
+            return if (descriptor.maxTokens != null) {
+                inferred.copy(defaultOutputTokenLimit = descriptor.maxTokens)
+            } else {
+                inferred
+            }
+        }
+
+        val levels = if (!descriptor.thinkingSupported && !descriptor.effortSupported) {
+            emptyList()
+        } else if (descriptor.effortSupported) {
+            val allOptions = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_XHIGH, THINKING_MAX)
+            allOptions.filter { it.id in descriptor.supportedEffortLevels }.ifEmpty {
+                listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)
+            }
+        } else {
+            listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH)
+        }
+
+        val usesAdaptive = descriptor.adaptiveThinkingSupported || descriptor.effortSupported
+        val defaultLevelId = when {
+            levels.isEmpty() -> ""
+            usesAdaptive && levels.any { it.id == "high" } -> "high"
+            levels.any { it.id == "medium" } -> "medium"
+            else -> levels.first().id
+        }
+
+        return claudeCapabilities(
+            thinkingLevels = levels,
+            defaultThinkingLevelId = defaultLevelId,
+            usesAdaptiveThinking = usesAdaptive,
+            maxOutputTokens = descriptor.maxTokens ?: inferCapabilities(descriptor.id).defaultOutputTokenLimit,
+        )
+    }
+
+    internal fun filterAndSortModels(descriptors: List<RawClaudeModelDescriptor>): List<AiModelOption> {
+        val byId = LinkedHashMap<String, AiModelOption>()
+        for (item in descriptors) {
+            val id = item.id.trim()
+            if (id.isBlank()) continue
+            val label = item.displayName.trim().ifBlank { id }
+            val folder = classifyClaudeFolder(id)
+            byId.putIfAbsent(
+                id,
+                AiModelOption(
+                    id = id,
+                    label = label,
+                    providerType = AiProviderType.CLAUDE,
+                    family = AiModelFamily.CLAUDE,
+                    folder = folder,
+                    capabilities = resolveModelCapabilities(item),
+                ),
+            )
+        }
+        return byId.values.sortedWith(
+            compareBy<AiModelOption> { claudeFolderRank(it.folder) }
+                .thenByDescending { claudeVersionRank(it.id) }
+                .thenBy { if (DATED_SNAPSHOT_REGEX.containsMatchIn(it.id.lowercase())) 1 else 0 }
+                .thenBy { it.label.lowercase() },
+        )
+    }
+
+    internal fun parseModelsResponse(pages: List<String>): List<AiModelOption> {
+        val descriptors = buildList {
+            for (rawPage in pages) {
+                val data = runCatching { JSONObject(rawPage).optJSONArray("data") }.getOrNull() ?: continue
+                for (i in 0 until data.length()) {
+                    val obj = data.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    if (id.isBlank()) continue
+                    val capsObj = obj.optJSONObject("capabilities")
+                    val thinkingObj = capsObj?.optJSONObject("thinking")
+                    val typesObj = thinkingObj?.optJSONObject("types")
+                    val effortObj = capsObj?.optJSONObject("effort")
+                    val supportedEfforts = if (effortObj != null) {
+                        listOf("low", "medium", "high", "xhigh", "max").filter { key ->
+                            effortObj.optJSONObject(key)?.optBoolean("supported", false) == true
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    add(
+                        RawClaudeModelDescriptor(
+                            id = id,
+                            displayName = obj.optString("display_name").trim(),
+                            maxTokens = obj.optInt("max_tokens", 0).takeIf { it > 0 },
+                            hasCapabilities = capsObj != null,
+                            thinkingSupported = thinkingObj?.optBoolean("supported", false) ?: false,
+                            adaptiveThinkingSupported = typesObj?.optJSONObject("adaptive")?.optBoolean("supported", false) ?: false,
+                            effortSupported = effortObj?.optBoolean("supported", false) ?: false,
+                            supportedEffortLevels = supportedEfforts,
+                        ),
+                    )
+                }
+            }
+        }
+        return filterAndSortModels(descriptors)
     }
 
     override fun getCachedModels(account: AiProviderAccount): List<AiModelOption>? {
@@ -120,60 +355,183 @@ object ClaudeAiProvider : AiProvider {
                 modelsCache[cacheKey]?.takeIf { it.isNotEmpty() }?.let { return@runCatching it }
             }
 
-            val conn = (URL("$baseUrl/models?limit=100").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("x-api-key", apiKey)
-                setRequestProperty("anthropic-version", ANTHROPIC_VERSION)
-            }
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val msg = runCatching {
-                        JSONObject(errBody).optJSONObject("error")?.optString("message")
-                    }.getOrNull()?.takeIf { it.isNotBlank() }
-                    throw IllegalStateException(msg ?: "Claude-Modelle konnten nicht geladen werden ($code).")
-                }
-                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
-                val parsed = buildList {
-                    for (i in 0 until data.length()) {
-                        val obj = data.optJSONObject(i) ?: continue
-                        val id = obj.optString("id").trim()
-                        if (id.isBlank()) continue
-                        val label = obj.optString("display_name").trim().ifBlank { id }
-                        val supportsThinking = !id.contains("haiku-3") && !id.contains("3-5-haiku")
-                        add(
-                            AiModelOption(
-                                id = id,
-                                label = label,
-                                providerType = AiProviderType.CLAUDE,
-                                family = AiModelFamily.CLAUDE,
-                                folder = classifyClaudeFolder(id),
-                                capabilities = claudeCapabilities(supportsThinking),
-                            ),
-                        )
+            val pages = mutableListOf<String>()
+            var afterId: String? = null
+            var pageCount = 0
+
+            do {
+                pageCount++
+                val urlStr = buildString {
+                    append("$baseUrl/models?limit=100")
+                    if (!afterId.isNullOrBlank()) {
+                        append("&after_id=")
+                        append(URLEncoder.encode(afterId, "UTF-8"))
                     }
-                }.sortedWith(compareBy<AiModelOption> { it.folder }.thenBy { it.label.lowercase() })
-                if (parsed.isEmpty()) {
-                    throw IllegalStateException("Keine Claude-Modelle gefunden.")
                 }
-                modelsCache[cacheKey] = parsed
-                parsed
-            } finally {
-                conn.disconnect()
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("x-api-key", apiKey)
+                    setRequestProperty("anthropic-version", ANTHROPIC_VERSION)
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val msg = runCatching {
+                            JSONObject(errBody).optJSONObject("error")?.optString("message")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                        throw IllegalStateException(msg ?: "Claude-Modelle konnten nicht geladen werden ($code).")
+                    }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    pages.add(body)
+                    val root = runCatching { JSONObject(body) }.getOrNull()
+                    val hasMore = root?.optBoolean("has_more", false) == true
+                    afterId = if (hasMore) root?.optString("last_id")?.takeIf { it.isNotBlank() } else null
+                } finally {
+                    conn.disconnect()
+                }
+            } while (!afterId.isNullOrBlank() && pageCount < 5)
+
+            val parsed = parseModelsResponse(pages)
+            if (parsed.isEmpty()) {
+                throw IllegalStateException("Keine Claude-Modelle gefunden.")
             }
+            modelsCache[cacheKey] = parsed
+            parsed
         }
     }
 
-    private data class PendingToolUse(
-        val id: String,
-        val name: String,
-        val inputBuffer: StringBuilder = StringBuilder(),
+    private sealed class StreamBlock(val index: Int) {
+        class Thinking(index: Int) : StreamBlock(index) {
+            val text = StringBuilder()
+            val signature = StringBuilder()
+        }
+
+        class RedactedThinking(index: Int, val data: String) : StreamBlock(index)
+
+        class Text(index: Int) : StreamBlock(index) {
+            val text = StringBuilder()
+        }
+
+        class ToolUse(index: Int, val id: String, val name: String) : StreamBlock(index) {
+            val inputBuffer = StringBuilder()
+        }
+    }
+
+    internal data class ResolvedClaudeRequestParams(
+        val maxTokens: Int,
+        val thinkingActive: Boolean,
+        val usesAdaptive: Boolean,
+        val effortId: String?,
+        val budgetTokens: Int?,
+        val temperature: Double?,
+        val topP: Double?,
     )
+
+    internal fun resolveRequestParams(request: AiChatRequest): ResolvedClaudeRequestParams {
+        val settings = request.settings
+        val caps = request.model.capabilities
+        val configuredMax = settings.maxOutputTokens?.takeIf { it > 0 }
+            ?: caps.defaultOutputTokenLimit
+            ?: DEFAULT_MAX_TOKENS
+
+        val requestedThinking = settings.thinkingLevel.trim()
+        val activeThinkingId = when {
+            caps.supportedThinkingLevels.isEmpty() -> ""
+            requestedThinking.isNotEmpty() && caps.supportedThinkingLevels.any { it.id == requestedThinking } ->
+                requestedThinking
+            else -> caps.defaultThinkingLevelId.takeIf { id ->
+                id.isNotEmpty() && caps.supportedThinkingLevels.any { it.id == id }
+            }.orEmpty()
+        }
+
+        val thinkingActive = activeThinkingId.isNotEmpty()
+        val effectiveMaxTokens = if (thinkingActive && !caps.usesAdaptiveThinking && configuredMax <= 1024) {
+            2048
+        } else {
+            configuredMax
+        }
+
+        val effortId = if (thinkingActive && caps.usesAdaptiveThinking) activeThinkingId else null
+        val budgetTokens = if (thinkingActive && !caps.usesAdaptiveThinking) {
+            when (activeThinkingId) {
+                "minimal", "low" -> 1024
+                "high", "xhigh", "max" -> 8192
+                else -> 4096
+            }.coerceAtMost((effectiveMaxTokens - 256).coerceAtLeast(1024))
+        } else {
+            null
+        }
+
+        // Anthropic API forbids top_p and non-1.0 temperature while thinking is enabled,
+        // and newer Claude models reject specifying both temperature and top_p together.
+        val temp = if (!thinkingActive) settings.temperature?.coerceIn(0f, 1f)?.toDouble() else null
+        val topP = if (!thinkingActive && temp == null) settings.topP?.coerceIn(0f, 1f)?.toDouble() else null
+
+        return ResolvedClaudeRequestParams(
+            maxTokens = effectiveMaxTokens,
+            thinkingActive = thinkingActive,
+            usesAdaptive = caps.usesAdaptiveThinking,
+            effortId = effortId,
+            budgetTokens = budgetTokens,
+            temperature = temp,
+            topP = topP,
+        )
+    }
+
+    internal fun buildMessageRequestBody(
+        request: AiChatRequest,
+        systemPrompt: String?,
+        toolsArray: JSONArray,
+        messagesArray: JSONArray,
+    ): JSONObject {
+        val params = resolveRequestParams(request)
+
+        return JSONObject().apply {
+            put("model", request.model.id)
+            put("max_tokens", params.maxTokens)
+            put("stream", true)
+            if (systemPrompt != null) {
+                put("system", systemPrompt)
+            }
+            if (toolsArray.length() > 0) {
+                put("tools", toolsArray)
+            }
+
+            if (params.thinkingActive) {
+                if (params.usesAdaptive && params.effortId != null) {
+                    put(
+                        "thinking",
+                        JSONObject().apply {
+                            put("type", "adaptive")
+                        },
+                    )
+                    put(
+                        "output_config",
+                        JSONObject().apply {
+                            put("effort", params.effortId)
+                        },
+                    )
+                } else if (params.budgetTokens != null) {
+                    put(
+                        "thinking",
+                        JSONObject().apply {
+                            put("type", "enabled")
+                            put("budget_tokens", params.budgetTokens)
+                        },
+                    )
+                }
+            } else {
+                params.temperature?.let { put("temperature", it) }
+                params.topP?.let { put("top_p", it) }
+            }
+
+            put("messages", messagesArray)
+        }
+    }
 
     override suspend fun sendMessage(
         context: Context,
@@ -208,54 +566,25 @@ object ClaudeAiProvider : AiProvider {
 
             val messagesArray = JSONArray()
             for (hist in request.history) {
-                messagesArray.put(
-                    JSONObject().apply {
-                        put("role", if (hist.isUser) "user" else "assistant")
-                        put("content", buildContentBlocks(hist.text, hist.attachments))
-                    },
-                )
+                val role = if (hist.isUser) "user" else "assistant"
+                val blocks = buildContentBlocks(hist.text, hist.attachments)
+                appendNormalizedMessage(messagesArray, role, blocks)
             }
-            messagesArray.put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("content", buildContentBlocks(request.userText, request.attachments))
-                },
+            appendNormalizedMessage(
+                messagesArray,
+                "user",
+                buildContentBlocks(request.userText, request.attachments),
             )
 
             var round = 0
             while (round < MAX_TOOL_ROUNDS && currentCoroutineContext().isActive) {
                 round++
-                val maxTokens = settings.maxOutputTokens?.takeIf { it > 0 } ?: DEFAULT_MAX_TOKENS
-                val body = JSONObject().apply {
-                    put("model", request.model.id)
-                    put("max_tokens", maxTokens)
-                    put("stream", true)
-                    if (systemPrompt != null) {
-                        put("system", systemPrompt)
-                    }
-                    if (toolsArray.length() > 0) {
-                        put("tools", toolsArray)
-                    }
-                    settings.temperature?.let { put("temperature", it.coerceIn(0f, 1f).toDouble()) }
-                    settings.topP?.let { put("top_p", it.coerceIn(0f, 1f).toDouble()) }
-
-                    val thinkingId = settings.thinkingLevel.trim()
-                    if (thinkingId.isNotEmpty() && caps.supportedThinkingLevels.any { it.id == thinkingId }) {
-                        val budget = when (thinkingId) {
-                            "minimal", "low" -> 1024
-                            "high", "xhigh" -> 8192
-                            else -> 4096
-                        }.coerceAtMost((maxTokens - 256).coerceAtLeast(1024))
-                        put(
-                            "thinking",
-                            JSONObject().apply {
-                                put("type", "enabled")
-                                put("budget_tokens", budget)
-                            },
-                        )
-                    }
-                    put("messages", messagesArray)
-                }
+                val body = buildMessageRequestBody(
+                    request = request,
+                    systemPrompt = systemPrompt,
+                    toolsArray = toolsArray,
+                    messagesArray = messagesArray,
+                )
 
                 val (assistantBlocks, toolUses) = executeStreamingTurn(baseUrl, apiKey, body, callbacks)
                 if (toolUses.isEmpty()) {
@@ -315,6 +644,33 @@ object ClaudeAiProvider : AiProvider {
             callbacks.onToolStatus(null)
             AiTurnOutput()
         }
+    }
+
+    private fun appendNormalizedMessage(
+        messagesArray: JSONArray,
+        role: String,
+        blocks: JSONArray,
+    ) {
+        if (blocks.length() == 0) return
+        val lastIdx = messagesArray.length() - 1
+        if (lastIdx >= 0) {
+            val prev = messagesArray.optJSONObject(lastIdx)
+            if (prev != null && prev.optString("role") == role) {
+                val prevContent = prev.optJSONArray("content")
+                if (prevContent != null) {
+                    for (i in 0 until blocks.length()) {
+                        prevContent.put(blocks.get(i))
+                    }
+                    return
+                }
+            }
+        }
+        messagesArray.put(
+            JSONObject().apply {
+                put("role", role)
+                put("content", blocks)
+            },
+        )
     }
 
     private fun buildContentBlocks(
@@ -394,7 +750,7 @@ object ClaudeAiProvider : AiProvider {
         apiKey: String,
         body: JSONObject,
         callbacks: AiStreamCallbacks,
-    ): Pair<JSONArray, List<PendingToolUse>> {
+    ): Pair<JSONArray, List<StreamBlock.ToolUse>> {
         val conn = (URL("$baseUrl/messages").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
@@ -422,8 +778,7 @@ object ClaudeAiProvider : AiProvider {
                 throw IllegalStateException(msg ?: "Claude-API-Fehler ($code).")
             }
 
-            val textBuffer = StringBuilder()
-            val toolUsesByIndex = mutableMapOf<Int, PendingToolUse>()
+            val blocksByIndex = mutableMapOf<Int, StreamBlock>()
 
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                 val dataBuffer = StringBuilder()
@@ -441,11 +796,40 @@ object ClaudeAiProvider : AiProvider {
                             "content_block_start" -> {
                                 val index = eventObj.optInt("index", -1)
                                 val block = eventObj.optJSONObject("content_block") ?: continue
-                                if (block.optString("type") == "tool_use" && index >= 0) {
-                                    val id = block.optString("id")
-                                    val name = block.optString("name")
-                                    if (id.isNotBlank() && name.isNotBlank()) {
-                                        toolUsesByIndex[index] = PendingToolUse(id = id, name = name)
+                                if (index < 0) continue
+                                when (block.optString("type")) {
+                                    "thinking" -> {
+                                        blocksByIndex[index] = StreamBlock.Thinking(index).apply {
+                                            val initial = block.optString("thinking")
+                                            if (initial.isNotEmpty()) {
+                                                text.append(initial)
+                                                callbacks.onThoughtDelta(initial)
+                                            }
+                                            val sig = block.optString("signature")
+                                            if (sig.isNotEmpty()) signature.append(sig)
+                                        }
+                                    }
+                                    "redacted_thinking" -> {
+                                        val data = block.optString("data")
+                                        if (data.isNotEmpty()) {
+                                            blocksByIndex[index] = StreamBlock.RedactedThinking(index, data)
+                                        }
+                                    }
+                                    "text" -> {
+                                        blocksByIndex[index] = StreamBlock.Text(index).apply {
+                                            val initial = block.optString("text")
+                                            if (initial.isNotEmpty()) {
+                                                text.append(initial)
+                                                callbacks.onTextDelta(initial)
+                                            }
+                                        }
+                                    }
+                                    "tool_use" -> {
+                                        val id = block.optString("id")
+                                        val name = block.optString("name")
+                                        if (id.isNotBlank() && name.isNotBlank()) {
+                                            blocksByIndex[index] = StreamBlock.ToolUse(index, id, name)
+                                        }
                                     }
                                 }
                             }
@@ -456,18 +840,29 @@ object ClaudeAiProvider : AiProvider {
                                     "text_delta" -> {
                                         val t = delta.optString("text")
                                         if (t.isNotEmpty()) {
-                                            textBuffer.append(t)
+                                            val block = blocksByIndex.getOrPut(index) { StreamBlock.Text(index) }
+                                            if (block is StreamBlock.Text) block.text.append(t)
                                             callbacks.onTextDelta(t)
                                         }
                                     }
                                     "thinking_delta" -> {
                                         val t = delta.optString("thinking")
-                                        if (t.isNotEmpty()) callbacks.onThoughtDelta(t)
+                                        if (t.isNotEmpty()) {
+                                            val block = blocksByIndex.getOrPut(index) { StreamBlock.Thinking(index) }
+                                            if (block is StreamBlock.Thinking) block.text.append(t)
+                                            callbacks.onThoughtDelta(t)
+                                        }
+                                    }
+                                    "signature_delta" -> {
+                                        val sig = delta.optString("signature")
+                                        if (sig.isNotEmpty()) {
+                                            (blocksByIndex[index] as? StreamBlock.Thinking)?.signature?.append(sig)
+                                        }
                                     }
                                     "input_json_delta" -> {
                                         val partial = delta.optString("partial_json")
                                         if (partial.isNotEmpty()) {
-                                            toolUsesByIndex[index]?.inputBuffer?.append(partial)
+                                            (blocksByIndex[index] as? StreamBlock.ToolUse)?.inputBuffer?.append(partial)
                                         }
                                     }
                                 }
@@ -482,28 +877,54 @@ object ClaudeAiProvider : AiProvider {
                 }
             }
 
-            val orderedTools = toolUsesByIndex.entries.sortedBy { it.key }.map { it.value }
+            val orderedBlocks = blocksByIndex.entries.sortedBy { it.key }.map { it.value }
+            val orderedTools = orderedBlocks.filterIsInstance<StreamBlock.ToolUse>()
             val assistantBlocks = JSONArray().apply {
-                if (textBuffer.isNotEmpty()) {
-                    put(
-                        JSONObject().apply {
-                            put("type", "text")
-                            put("text", textBuffer.toString())
-                        },
-                    )
-                }
-                orderedTools.forEach { tu ->
-                    val inputObj = runCatching {
-                        JSONObject(tu.inputBuffer.toString().ifBlank { "{}" })
-                    }.getOrElse { JSONObject() }
-                    put(
-                        JSONObject().apply {
-                            put("type", "tool_use")
-                            put("id", tu.id)
-                            put("name", tu.name)
-                            put("input", inputObj)
-                        },
-                    )
+                for (blk in orderedBlocks) {
+                    when (blk) {
+                        is StreamBlock.Thinking -> {
+                            put(
+                                JSONObject().apply {
+                                    put("type", "thinking")
+                                    put("thinking", blk.text.toString())
+                                    if (blk.signature.isNotEmpty()) {
+                                        put("signature", blk.signature.toString())
+                                    }
+                                },
+                            )
+                        }
+                        is StreamBlock.RedactedThinking -> {
+                            put(
+                                JSONObject().apply {
+                                    put("type", "redacted_thinking")
+                                    put("data", blk.data)
+                                },
+                            )
+                        }
+                        is StreamBlock.Text -> {
+                            if (blk.text.isNotEmpty()) {
+                                put(
+                                    JSONObject().apply {
+                                        put("type", "text")
+                                        put("text", blk.text.toString())
+                                    },
+                                )
+                            }
+                        }
+                        is StreamBlock.ToolUse -> {
+                            val inputObj = runCatching {
+                                JSONObject(blk.inputBuffer.toString().ifBlank { "{}" })
+                            }.getOrElse { JSONObject() }
+                            put(
+                                JSONObject().apply {
+                                    put("type", "tool_use")
+                                    put("id", blk.id)
+                                    put("name", blk.name)
+                                    put("input", inputObj)
+                                },
+                            )
+                        }
+                    }
                 }
             }
 

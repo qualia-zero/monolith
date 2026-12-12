@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Forward10
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -52,6 +54,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -78,6 +82,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -804,6 +809,88 @@ private fun PlayerSettingsSheetContent(
                 onUpdateSettings { it.copy(useDoubleTapGesture = checked) }
             },
         )
+
+        HorizontalDivider()
+        var preloadDraft by remember(settings.preloadLimitMb) {
+            mutableStateOf(settings.preloadLimitMb.toString())
+        }
+        SettingsToggleRow(
+            title = "Vorausladen",
+            checked = settings.preloadEnabled,
+            onCheckedChange = { checked ->
+                MpvEngine.setPreload(checked, settings.preloadLimitMb)
+            },
+        )
+        if (settings.preloadEnabled) {
+            OutlinedTextField(
+                value = preloadDraft,
+                onValueChange = { raw ->
+                    val digitsOnly = raw.filter { it.isDigit() }
+                    preloadDraft = digitsOnly
+                    val parsed = digitsOnly.toIntOrNull()
+                    if (parsed != null) {
+                        MpvEngine.setPreload(true, parsed)
+                    }
+                },
+                placeholder = { Text("128") },
+                suffix = { Text("MiB") },
+                supportingText = { Text("Größe in MiB; 0 = unbegrenzt.") },
+                trailingIcon = if (settings.preloadLimitMb != 128) {
+                    {
+                        IconButton(
+                            onClick = {
+                                preloadDraft = "128"
+                                MpvEngine.setPreload(true, 128)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = "Auf Standardwert zurücksetzen",
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        HorizontalDivider()
+        var showResetConfirm by remember { mutableStateOf(false) }
+        OutlinedButton(
+            onClick = { showResetConfirm = true },
+            shape = LocalMonolithButtonShape.current,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Player-Einstellungen zurücksetzen")
+        }
+        if (showResetConfirm) {
+            MonolithDialog(
+                onDismissRequest = { showResetConfirm = false },
+                title = "Player-Einstellungen zurücksetzen",
+                dismissLabel = "Abbrechen",
+                onDismissClick = { showResetConfirm = false },
+                confirmLabel = "Zurücksetzen",
+                onConfirmClick = {
+                    showResetConfirm = false
+                    val defaults = PlayerSettings()
+                    onUpdateSettings { defaults }
+                    MpvEngine.setSpeed(1.0f)
+                    MpvEngine.setHwDecoding(defaults.useHwDecoding)
+                    MpvEngine.setSubtitlesEnabled(defaults.subtitlesEnabled)
+                    MpvEngine.setSubtitleSize(defaults.subtitleSize)
+                    MpvEngine.setPreload(defaults.preloadEnabled, defaults.preloadLimitMb)
+                },
+            ) {
+                Text(
+                    "Alle Player-Einstellungen und die Wiedergabegeschwindigkeit werden auf den Standard zurückgesetzt. Der Wiedergabeverlauf bleibt erhalten.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
     }
 }
 
