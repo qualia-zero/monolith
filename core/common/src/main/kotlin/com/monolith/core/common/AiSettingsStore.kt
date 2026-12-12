@@ -164,6 +164,16 @@ object AiSettingsStore {
         saveToPrefs(defaults)
     }
 
+    fun resetSettingsKeepingAccounts() {
+        val current = _settings.value
+        val reset = AiSettings(
+            accounts = current.accounts,
+            activeAccountId = current.activeAccountId,
+        )
+        _settings.value = reset
+        saveToPrefs(reset)
+    }
+
     private fun migrateFromLegacy(legacySp: SharedPreferences): AiSettings {
         val legacyKey = legacySp.getString(LEGACY_KEY_GEMINI_KEY, "").orEmpty().trim()
         val legacyKeysRaw = legacySp.getString(LEGACY_KEY_GEMINI_KEYS, null)

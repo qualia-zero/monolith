@@ -533,11 +533,11 @@ fun AiSettingsScreen(
             confirmLabel = "Zurücksetzen",
             onConfirmClick = {
                 showResetConfirm = false
-                AiSettingsStore.resetAll()
+                AiSettingsStore.resetSettingsKeepingAccounts()
             },
         ) {
             Text(
-                "Alle KI-Einstellungen einschließlich gespeicherter API-Zugänge werden auf die Standardwerte zurückgesetzt.",
+                "Alle KI-Einstellungen werden auf den Standard zurückgesetzt. Gespeicherte API-Zugänge und der Chatverlauf bleiben erhalten.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
