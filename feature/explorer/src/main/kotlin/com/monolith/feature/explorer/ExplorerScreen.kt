@@ -450,6 +450,14 @@ fun ExplorerScreen(
         }
     }
 
+    LaunchedEffect(fileAccessHistory, sortBy, sortOrder) {
+        if (sortBy == SortBy.LAST_OPENED && nodes.isNotEmpty()) {
+            nodes = withContext(Dispatchers.Default) {
+                sortVfsNodes(nodes, sortBy, sortOrder) { path -> fileAccessHistory[path] ?: 0L }
+            }
+        }
+    }
+
     val selectedNodes = remember(nodes, selectedPaths) {
         nodes.filter { it.path in selectedPaths }
     }
@@ -1736,9 +1744,11 @@ fun ExplorerScreen(
                 SortBy.DATE_MODIFIED, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
                 SortBy.LAST_OPENED, SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
             }
-            Row(
+            @Suppress("DEPRECATION")
+            androidx.compose.foundation.layout.FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 directionChoices.forEach { orderOption ->
                     MonolithFilterChip(
@@ -1747,8 +1757,14 @@ fun ExplorerScreen(
                             AppSettingsStore.update { it.copy(explorerSortOrder = orderOption) }
                         },
                         shape = LocalMonolithButtonShape.current,
-                        label = { Text(sortOrderChipLabel(sortBy, orderOption)) },
-                        modifier = Modifier.weight(1f),
+                        label = {
+                            Text(
+                                text = sortOrderChipLabel(sortBy, orderOption),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
