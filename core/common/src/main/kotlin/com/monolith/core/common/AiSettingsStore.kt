@@ -73,8 +73,12 @@ object AiSettingsStore {
                 sp.edit().putBoolean(KEY_MIGRATED_V2, true).apply()
             } else {
                 if (!accSp.contains(KEY_ACCOUNTS) && sp.contains(KEY_ACCOUNTS)) {
+                    val raw = sp.getString(KEY_ACCOUNTS, null)
+                    val encrypted = raw?.let {
+                        if (SecureKeyStoreCipher.isEncrypted(it)) it else SecureKeyStoreCipher.encrypt(it)
+                    }
                     accSp.edit()
-                        .putString(KEY_ACCOUNTS, sp.getString(KEY_ACCOUNTS, null))
+                        .putString(KEY_ACCOUNTS, encrypted)
                         .putString(KEY_ACTIVE_ACCOUNT_ID, sp.getString(KEY_ACTIVE_ACCOUNT_ID, null))
                         .apply()
                     sp.edit()
@@ -82,7 +86,12 @@ object AiSettingsStore {
                         .remove(KEY_ACTIVE_ACCOUNT_ID)
                         .apply()
                 }
-                _settings.value = loadFromPrefs(sp, accSp)
+                val loaded = loadFromPrefs(sp, accSp)
+                _settings.value = loaded
+                val existingAccountsRaw = accSp.getString(KEY_ACCOUNTS, null)
+                if (!existingAccountsRaw.isNullOrBlank() && !SecureKeyStoreCipher.isEncrypted(existingAccountsRaw)) {
+                    saveToPrefs(loaded)
+                }
             }
         }
     }
@@ -253,7 +262,8 @@ object AiSettingsStore {
 
     private fun loadFromPrefs(sp: SharedPreferences, accSp: SharedPreferences): AiSettings {
         val defaults = AiSettings()
-        val accounts = parseAccountsJson(accSp.getString(KEY_ACCOUNTS, null))
+        val decryptedAccounts = SecureKeyStoreCipher.decrypt(accSp.getString(KEY_ACCOUNTS, null))
+        val accounts = parseAccountsJson(decryptedAccounts)
         var activeId = accSp.getString(KEY_ACTIVE_ACCOUNT_ID, null)
         if (activeId == null || accounts.none { it.id == activeId }) {
             activeId = accounts.firstOrNull()?.id
@@ -295,8 +305,9 @@ object AiSettingsStore {
     }
 
     private fun saveToPrefs(value: AiSettings) {
+        val encryptedAccounts = SecureKeyStoreCipher.encrypt(serializeAccounts(value.accounts))
         accountsPrefs?.edit()
-            ?.putString(KEY_ACCOUNTS, serializeAccounts(value.accounts))
+            ?.putString(KEY_ACCOUNTS, encryptedAccounts)
             ?.putString(KEY_ACTIVE_ACCOUNT_ID, value.activeAccountId)
             ?.apply()
 
