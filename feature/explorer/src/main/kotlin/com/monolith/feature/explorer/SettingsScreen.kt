@@ -492,7 +492,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        "Alle App-, KI-, Player-, Downloader- und Verbindungseinstellungen sowie Wiedergabeverläufe werden zurückgesetzt. Gespeicherte Standard-Apps, Downloads und der KI-Chatverlauf bleiben erhalten.",
+                        "Alle Einstellungen werden auf den Standard zurückgesetzt. Deine Dateien sowie separat zurücksetzbare Bereiche bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
