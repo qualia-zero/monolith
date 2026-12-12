@@ -175,12 +175,6 @@ object AiSettingsStore {
     }
 
     fun resetAll() {
-        val defaults = AiSettings()
-        _settings.value = defaults
-        saveToPrefs(defaults)
-    }
-
-    fun resetSettingsKeepingAccounts() {
         val current = _settings.value
         val reset = AiSettings(
             accounts = current.accounts,

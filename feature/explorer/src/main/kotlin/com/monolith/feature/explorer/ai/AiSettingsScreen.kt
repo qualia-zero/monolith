@@ -533,7 +533,7 @@ fun AiSettingsScreen(
             confirmLabel = "Zurücksetzen",
             onConfirmClick = {
                 showResetConfirm = false
-                AiSettingsStore.resetSettingsKeepingAccounts()
+                AiSettingsStore.resetAll()
             },
         ) {
             Text(

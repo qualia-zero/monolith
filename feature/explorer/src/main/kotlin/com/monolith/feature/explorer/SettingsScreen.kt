@@ -474,7 +474,7 @@ fun SettingsScreen(
                         showResetConfirm = false
                         AppSettingsStore.update { AppSettings() }
                         AiSettingsStore.init(context)
-                        AiSettingsStore.resetSettingsKeepingAccounts()
+                        AiSettingsStore.resetAll()
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
                         MpvEngine.setSpeed(1.0f)
