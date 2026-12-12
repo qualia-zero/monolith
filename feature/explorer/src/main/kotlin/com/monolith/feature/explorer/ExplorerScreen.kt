@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -1344,11 +1345,21 @@ fun ExplorerScreen(
                         )
                     },
                 ) {
+                    val listState = rememberLazyListState()
+                    var previousSort by remember { mutableStateOf(sortBy to sortOrder) }
+                    LaunchedEffect(sortBy, sortOrder) {
+                        val currentSort = sortBy to sortOrder
+                        if (previousSort != currentSort) {
+                            previousSort = currentSort
+                            listState.scrollToItem(0)
+                        }
+                    }
                     val displayedNodes = remember(nodes, searchQuery, searchVisible) {
                         val q = if (searchVisible) searchQuery.trim() else ""
                         if (q.isEmpty()) nodes else nodes.filter { it.name.contains(q, ignoreCase = true) }
                     }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
