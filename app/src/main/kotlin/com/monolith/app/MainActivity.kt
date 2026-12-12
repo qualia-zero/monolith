@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
+import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.MimeNormalizer
 import com.monolith.core.media.MpvEngine
@@ -219,6 +220,7 @@ class MainActivity : ComponentActivity() {
                 packageName: String?,
                 activityName: String?,
             ): Boolean {
+                FileAccessHistoryStore.recordOpened(node.path)
                 return when (handlerId) {
                     HANDLER_INTERNAL_IMAGE -> {
                         val images = siblings.ifEmpty { listOf(node) }

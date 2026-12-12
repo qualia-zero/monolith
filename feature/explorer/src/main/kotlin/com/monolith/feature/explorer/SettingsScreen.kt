@@ -429,6 +429,7 @@ fun SettingsScreen(
                         AiSettingsStore.resetAll()
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
+                        MpvEngine.setSpeed(1.0f)
                         MpvEngine.setSubtitleSize(defaultPlayer.subtitleSize)
                         MpvEngine.setSubtitlesEnabled(defaultPlayer.subtitlesEnabled)
                         MpvEngine.setHwDecoding(defaultPlayer.useHwDecoding)

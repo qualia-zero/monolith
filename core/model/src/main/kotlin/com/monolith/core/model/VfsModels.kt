@@ -55,6 +55,7 @@ enum class SortBy {
     SIZE,
     DATE_MODIFIED,
     TYPE,
+    LAST_OPENED,
 }
 
 enum class SortOrder {
