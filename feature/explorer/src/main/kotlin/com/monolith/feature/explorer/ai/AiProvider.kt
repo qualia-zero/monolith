@@ -37,6 +37,7 @@ data class AiModelCapabilities(
     val supportsCodeExecution: Boolean = false,
     val supportedThinkingLevels: List<ThinkingLevelOption> = emptyList(),
     val defaultThinkingLevelId: String = "",
+    val usesAdaptiveThinking: Boolean = false,
     val supportedAspectRatios: List<String> = emptyList(),
     val supportedImageSizes: List<String> = emptyList(),
     val supportsServerSideHistory: Boolean = false,

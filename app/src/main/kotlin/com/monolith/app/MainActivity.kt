@@ -46,6 +46,7 @@ import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.theme.MonolithTheme
 import com.monolith.core.vfs.FileTransferService
 import com.monolith.core.vfs.GoogleDriveAuthManager
+import com.monolith.core.vfs.GoogleDriveStreamProxy
 import com.monolith.core.vfs.GoogleDriveVfsProvider
 import com.monolith.core.vfs.SmbConnectionStore
 import com.monolith.core.vfs.SmbPathParser
@@ -245,7 +246,7 @@ class MainActivity : ComponentActivity() {
                         fun resolveMediaUri(item: VfsNode): String = when {
                             item.path.startsWith("gdrive://") ->
                                 resolveOfflineRemoteFile(item)?.let { Uri.fromFile(it).toString() }
-                                    ?: driveProvider.streamUrl(item.path)
+                                    ?: GoogleDriveStreamProxy.registerUrl(applicationContext, item.path, item.name)
                             item.path.startsWith("smb://") ->
                                 resolveOfflineRemoteFile(item)?.let { Uri.fromFile(it).toString() }
                                     ?: SmbStreamProxy.registerUrl(applicationContext, item.path, item.name)

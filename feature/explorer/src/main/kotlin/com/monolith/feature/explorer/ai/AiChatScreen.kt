@@ -224,16 +224,18 @@ fun AiChatScreen(
                 id = aiSettings.modelId,
                 label = aiSettings.modelId,
                 providerType = activeProviderType,
-                capabilities = if (activeProviderType == AiProviderType.GEMINI) {
-                    val lowerId = aiSettings.modelId.lowercase()
-                    val levels = GeminiAiProvider.resolveThinkingLevels(lowerId, null)
-                    GeminiAiProvider.resolveCapabilities(
-                        GeminiAiProvider.classifyModelFamily(lowerId, ""),
-                        levels,
-                        GeminiAiProvider.resolveDefaultThinkingLevelId(lowerId, levels),
-                    )
-                } else {
-                    AiModelCapabilities()
+                capabilities = when (activeProviderType) {
+                    AiProviderType.GEMINI -> {
+                        val lowerId = aiSettings.modelId.lowercase()
+                        val levels = GeminiAiProvider.resolveThinkingLevels(lowerId, null)
+                        GeminiAiProvider.resolveCapabilities(
+                            GeminiAiProvider.classifyModelFamily(lowerId, ""),
+                            levels,
+                            GeminiAiProvider.resolveDefaultThinkingLevelId(lowerId, levels),
+                        )
+                    }
+                    AiProviderType.CLAUDE -> ClaudeAiProvider.inferCapabilities(aiSettings.modelId)
+                    AiProviderType.OPENAI_COMPATIBLE -> AiModelCapabilities()
                 },
             ).takeIf { aiSettings.modelId.isNotBlank() }
             ?: availableModels.first()

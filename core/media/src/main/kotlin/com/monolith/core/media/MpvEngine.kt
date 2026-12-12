@@ -116,9 +116,7 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setOptionString("cache", "yes")
             MPVLib.setOptionString("cache-pause", "yes")
             MPVLib.setOptionString("cache-pause-wait", "4")
-            MPVLib.setOptionString("demuxer-max-bytes", "128MiB")
-            MPVLib.setOptionString("demuxer-max-back-bytes", "32MiB")
-            MPVLib.setOptionString("demuxer-readahead-secs", "86400")
+            applyPreloadOptions(settings.preloadEnabled, settings.preloadLimitMb, useSetOption = true)
             MPVLib.setOptionString("stream-buffer-size", "1MiB")
             MPVLib.setOptionString("demuxer-seekable-cache", "yes")
             MPVLib.setOptionString("hr-seek-framedrop", "yes")
@@ -403,6 +401,44 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         PlayerSettingsStore.update { it.copy(useHwDecoding = enabled) }
         if (!initialized) return
         MPVLib.setPropertyString("hwdec", if (enabled) "mediacodec,mediacodec-copy" else "no")
+    }
+
+    fun setPreload(enabled: Boolean, limitMb: Int) {
+        val sanitized = limitMb.coerceAtLeast(0)
+        PlayerSettingsStore.update { it.copy(preloadEnabled = enabled, preloadLimitMb = sanitized) }
+        if (!initialized) return
+        applyPreloadOptions(enabled, sanitized, useSetOption = false)
+    }
+
+    private fun applyPreloadOptions(enabled: Boolean, limitMb: Int, useSetOption: Boolean) {
+        val maxBytes: String
+        val maxBackBytes: String
+        val readaheadSecs: String
+        if (!enabled) {
+            maxBytes = "4MiB"
+            maxBackBytes = "1MiB"
+            readaheadSecs = "2"
+        } else if (limitMb == 0) {
+            maxBytes = "64GiB"
+            maxBackBytes = "512MiB"
+            readaheadSecs = "864000"
+        } else {
+            val backMb = (limitMb / 4).coerceIn(1, 512)
+            maxBytes = "${limitMb}MiB"
+            maxBackBytes = "${backMb}MiB"
+            readaheadSecs = "864000"
+        }
+        if (useSetOption) {
+            MPVLib.setOptionString("demuxer-max-bytes", maxBytes)
+            MPVLib.setOptionString("demuxer-max-back-bytes", maxBackBytes)
+            MPVLib.setOptionString("demuxer-readahead-secs", readaheadSecs)
+            MPVLib.setOptionString("cache-secs", readaheadSecs)
+        } else {
+            MPVLib.setPropertyString("demuxer-max-bytes", maxBytes)
+            MPVLib.setPropertyString("demuxer-max-back-bytes", maxBackBytes)
+            MPVLib.setPropertyString("demuxer-readahead-secs", readaheadSecs)
+            MPVLib.setPropertyString("cache-secs", readaheadSecs)
+        }
     }
 
     fun selectAudioTrack(id: Int) {

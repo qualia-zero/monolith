@@ -430,6 +430,9 @@ fun SettingsScreen(
                         val defaultPlayer = PlayerSettings()
                         PlayerSettingsStore.update { defaultPlayer }
                         MpvEngine.setSubtitleSize(defaultPlayer.subtitleSize)
+                        MpvEngine.setSubtitlesEnabled(defaultPlayer.subtitlesEnabled)
+                        MpvEngine.setHwDecoding(defaultPlayer.useHwDecoding)
+                        MpvEngine.setPreload(defaultPlayer.preloadEnabled, defaultPlayer.preloadLimitMb)
                         PlaybackHistoryStore.init(context)
                         PlaybackHistoryStore.clearAll()
                         FolderHiddenPrefsStore.clearAll(context)
