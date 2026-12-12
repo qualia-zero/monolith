@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.monolith.core.common.AppSettingsStore
+import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.FolderHiddenPrefsStore
 import com.monolith.core.media.MpvEngine
 import com.monolith.core.media.ThumbnailEngine
@@ -278,7 +279,9 @@ fun ExplorerScreen(
         FolderHiddenPrefsStore.isShowHidden(context, currentPath, currentAncestors)
     }
     AppSettingsStore.init(context)
+    FileAccessHistoryStore.init(context)
     val appSettings by AppSettingsStore.settings.collectAsState()
+    val fileAccessHistory by FileAccessHistoryStore.history.collectAsState()
     val sortBy = appSettings.explorerSortBy
     val sortOrder = appSettings.explorerSortOrder
     var menuExpanded by remember { mutableStateOf(false) }
@@ -429,7 +432,7 @@ fun ExplorerScreen(
             if (requestId != loadRequestSeq) return@LaunchedEffect
             smbAuthErrorServerId = null
             nodes = withContext(Dispatchers.Default) {
-                sortVfsNodes(raw, sortBy, sortOrder)
+                sortVfsNodes(raw, sortBy, sortOrder) { path -> fileAccessHistory[path] ?: 0L }
             }
             isLoading = false
         } catch (e: CancellationException) {
@@ -1694,6 +1697,7 @@ fun ExplorerScreen(
             val options = listOf(
                 SortBy.NAME,
                 SortBy.DATE_MODIFIED,
+                SortBy.LAST_OPENED,
                 SortBy.SIZE,
                 SortBy.TYPE,
             )
@@ -1729,7 +1733,7 @@ fun ExplorerScreen(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             val directionChoices = when (sortBy) {
-                SortBy.DATE_MODIFIED, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
+                SortBy.DATE_MODIFIED, SortBy.SIZE, SortBy.LAST_OPENED -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
                 SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
             }
             Row(

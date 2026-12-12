@@ -99,4 +99,26 @@ class ExplorerSortingTest {
             sortVfsNodes(items, SortBy.NAME, SortOrder.DESCENDING).map { it.name },
         )
     }
+
+    @Test
+    fun `sortVfsNodes sorts last opened descending and ascending`() {
+        val items = listOf(
+            node("never.mkv"),
+            node("old.mkv"),
+            node("recent.mkv"),
+        )
+        val openedAt = mapOf(
+            "/old.mkv" to 1_000L,
+            "/recent.mkv" to 5_000L,
+        )
+
+        assertEquals(
+            listOf("recent.mkv", "old.mkv", "never.mkv"),
+            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.DESCENDING) { openedAt[it] ?: 0L }.map { it.name },
+        )
+        assertEquals(
+            listOf("never.mkv", "old.mkv", "recent.mkv"),
+            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.ASCENDING) { openedAt[it] ?: 0L }.map { it.name },
+        )
+    }
 }

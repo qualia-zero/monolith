@@ -61,6 +61,7 @@ object ClaudeAiProvider : AiProvider {
         usesAdaptiveThinking = usesAdaptiveThinking,
         supportsServerSideHistory = false,
         maxTemperature = 1.0f,
+        defaultTemperature = 1.0f,
         defaultOutputTokenLimit = maxOutputTokens,
     )
 

@@ -809,8 +809,6 @@ private fun PlayerSettingsSheetContent(
                 onUpdateSettings { it.copy(useDoubleTapGesture = checked) }
             },
         )
-
-        HorizontalDivider()
         var preloadDraft by remember(settings.preloadLimitMb) {
             mutableStateOf(settings.preloadLimitMb.toString())
         }
@@ -886,7 +884,7 @@ private fun PlayerSettingsSheetContent(
                 },
             ) {
                 Text(
-                    "Alle Player-Einstellungen und die Wiedergabegeschwindigkeit werden auf den Standard zurückgesetzt. Der Wiedergabeverlauf bleibt erhalten.",
+                    "Alle Player-Einstellungen werden auf den Standard zurückgesetzt. Der Wiedergabeverlauf bleibt erhalten.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

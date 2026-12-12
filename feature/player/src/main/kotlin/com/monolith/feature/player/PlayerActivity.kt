@@ -206,8 +206,10 @@ class PlayerActivity : ComponentActivity() {
                 if (state.isPlaying) {
                     MpvEngine.pause()
                 }
-            } else if (state.isPlaying) {
-                MediaPlaybackService.startOrUpdate(this)
+            } else if (state.mediaUri.isNotBlank() && !state.isEnded) {
+                if (state.isPlaying) {
+                    MediaPlaybackService.startOrUpdate(this)
+                }
                 saveCurrentHistory()
             }
         }
@@ -222,7 +224,7 @@ class PlayerActivity : ComponentActivity() {
             saveCurrentHistory()
             val state = MpvEngine.uiState.value
             val settings = PlayerSettingsStore.settings.value
-            if (!settings.useBackgroundPlay || !state.isPlaying) {
+            if (!settings.useBackgroundPlay || state.mediaUri.isBlank() || state.isEnded) {
                 MpvEngine.stopAndReset()
                 MediaPlaybackService.stopService(this)
             }
