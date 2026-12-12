@@ -492,7 +492,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        "Alle Einstellungen werden auf den Standard zurückgesetzt. Deine Dateien sowie separat zurücksetzbare Bereiche bleiben erhalten.",
+                        "Alle Einstellungen, Konten und Wiedergabepositionen werden zurückgesetzt. Deine Dateien, Standard-Apps sowie der Chat- und Nutzungsverlauf bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

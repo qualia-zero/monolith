@@ -222,7 +222,11 @@ fun AiChatScreen(
             ?: activeProvider.fallbackModels().firstOrNull { it.id == aiSettings.modelId }
             ?: AiModelOption(
                 id = aiSettings.modelId,
-                label = aiSettings.modelId,
+                label = if (activeProviderType == AiProviderType.CLAUDE) {
+                    ClaudeAiProvider.formatClaudeDisplayName(aiSettings.modelId)
+                } else {
+                    aiSettings.modelId
+                },
                 providerType = activeProviderType,
                 capabilities = when (activeProviderType) {
                     AiProviderType.GEMINI -> {
@@ -1197,6 +1201,12 @@ fun AiChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     aiSettings.accounts.forEach { acc: AiProviderAccount ->
+                        val sameProviderCount = aiSettings.accounts.count { it.providerType == acc.providerType }
+                        val chipLabel = if (sameProviderCount == 1) {
+                            acc.providerType.label
+                        } else {
+                            acc.label
+                        }
                         MonolithFilterChip(
                             selected = acc.id == activeAccount?.id,
                             shape = LocalMonolithButtonShape.current,
@@ -1204,7 +1214,7 @@ fun AiChatScreen(
                                 selectedModelFolder = null
                                 AiSettingsStore.selectAccount(acc.id)
                             },
-                            label = { Text(acc.label) },
+                            label = { Text(chipLabel) },
                         )
                     }
                 }
@@ -1291,25 +1301,7 @@ fun AiChatScreen(
                     }
                 }
             } else if (activeFolder == null) {
-                if (groupedByFolder.size == 1) {
-                    groupedByFolder.first().second.forEach { option ->
-                        MonolithDialogOption(
-                            label = option.label,
-                            selected = currentModelOption.id == option.id,
-                            onClick = {
-                                AiSettingsStore.update {
-                                    it.copy(
-                                        modelId = option.id,
-                                        thinkingLevel = option.capabilities.defaultThinkingLevel?.id.orEmpty(),
-                                    )
-                                }
-                                showModelDialog = false
-                                modelSearchQuery = ""
-                            },
-                        )
-                    }
-                } else {
-                    groupedByFolder.forEach { (folderName, modelsInFolder) ->
+                groupedByFolder.forEach { (folderName, modelsInFolder) ->
                         val isFolderActive = currentModelOption.folder == folderName
                         val countText = if (modelsInFolder.size == 1) {
                             "1 Modell"
@@ -1317,7 +1309,7 @@ fun AiChatScreen(
                             "${modelsInFolder.size} Modelle"
                         }
                         val folderSubtitle = if (isFolderActive) {
-                            "$countText · ${currentModelOption.label.removePrefix("Gemini ")}"
+                            "$countText · ${currentModelOption.label.removePrefix("Gemini ").removePrefix("Claude ")}"
                         } else {
                             countText
                         }
@@ -1379,7 +1371,6 @@ fun AiChatScreen(
                             }
                         }
                     }
-                }
             } else {
                 val modelsInFolder = groupedByFolder.firstOrNull { it.first == activeFolder }?.second.orEmpty()
                 modelsInFolder.forEach { option ->
