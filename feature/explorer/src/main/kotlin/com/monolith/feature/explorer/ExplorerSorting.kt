@@ -54,13 +54,13 @@ internal fun sortByLabel(sortBy: SortBy): String = when (sortBy) {
     SortBy.DATE_MODIFIED -> "Datum"
     SortBy.SIZE -> "Größe"
     SortBy.TYPE -> "Typ"
-    SortBy.LAST_OPENED -> "Zuletzt geöffnet"
+    SortBy.LAST_OPENED -> "Nutzung"
 }
 
 internal fun sortOrderChipLabel(sortBy: SortBy, sortOrder: SortOrder): String = when (sortBy) {
     SortBy.DATE_MODIFIED -> if (sortOrder == SortOrder.DESCENDING) "Neueste zuerst" else "Älteste zuerst"
     SortBy.SIZE -> if (sortOrder == SortOrder.DESCENDING) "Größte zuerst" else "Kleinste zuerst"
-    SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt zuerst" else "Lange her"
+    SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt geöffnet" else "Vernachlässigt"
     SortBy.NAME, SortBy.TYPE -> if (sortOrder == SortOrder.ASCENDING) "A → Z" else "Z → A"
 }
 
@@ -71,7 +71,7 @@ internal fun sortSummaryLabel(sortBy: SortBy, sortOrder: SortOrder): String {
     val shortOrder = when (sortBy) {
         SortBy.DATE_MODIFIED -> if (sortOrder == SortOrder.DESCENDING) "Neueste" else "Älteste"
         SortBy.SIZE -> if (sortOrder == SortOrder.DESCENDING) "Größte" else "Kleinste"
-        SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt" else "Lange her"
+        SortBy.LAST_OPENED -> if (sortOrder == SortOrder.DESCENDING) "Zuletzt" else "Vernachlässigt"
         SortBy.NAME, SortBy.TYPE -> if (sortOrder == SortOrder.ASCENDING) "A–Z" else "Z–A"
     }
     return "(${sortByLabel(sortBy)} · $shortOrder)"
