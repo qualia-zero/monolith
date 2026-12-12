@@ -71,7 +71,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Opus 4.6",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Opus",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_MAX),
                 defaultThinkingLevelId = "high",
@@ -83,7 +83,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Opus 4.5",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Opus",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
                 defaultThinkingLevelId = "medium",
@@ -95,7 +95,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Opus 4",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Opus",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
                 defaultThinkingLevelId = "medium",
@@ -107,7 +107,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Sonnet 4.6",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Sonnet",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH, THINKING_MAX),
                 defaultThinkingLevelId = "high",
@@ -119,7 +119,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Sonnet 4.5",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Sonnet",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
                 defaultThinkingLevelId = "medium",
@@ -131,7 +131,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Sonnet 4",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Sonnet",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
                 defaultThinkingLevelId = "medium",
@@ -143,7 +143,7 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude Haiku 4.5",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Haiku",
+            folder = "Claude",
             capabilities = claudeCapabilities(
                 thinkingLevels = listOf(THINKING_LOW, THINKING_MEDIUM, THINKING_HIGH),
                 defaultThinkingLevelId = "medium",
@@ -155,28 +155,23 @@ object ClaudeAiProvider : AiProvider {
             label = "Claude 3.5 Haiku",
             providerType = AiProviderType.CLAUDE,
             family = AiModelFamily.CLAUDE,
-            folder = "Claude Haiku",
+            folder = "Claude",
             capabilities = claudeCapabilities(thinkingLevels = emptyList()),
         ),
     )
 
     override fun fallbackModels(): List<AiModelOption> = FALLBACK_MODELS
 
-    internal fun classifyClaudeFolder(id: String): String {
+    internal fun classifyClaudeFolder(id: String): String = "Claude"
+
+    internal fun claudeTierRank(id: String): Int {
         val lower = id.lowercase()
         return when {
-            lower.contains("opus") -> "Claude Opus"
-            lower.contains("sonnet") -> "Claude Sonnet"
-            lower.contains("haiku") -> "Claude Haiku"
-            else -> "Claude"
+            lower.contains("opus") -> 0
+            lower.contains("sonnet") -> 1
+            lower.contains("haiku") -> 2
+            else -> 3
         }
-    }
-
-    internal fun claudeFolderRank(folder: String): Int = when (folder) {
-        "Claude Opus" -> 0
-        "Claude Sonnet" -> 1
-        "Claude Haiku" -> 2
-        else -> 3
     }
 
     internal fun claudeVersionRank(id: String): Int {
@@ -273,12 +268,42 @@ object ClaudeAiProvider : AiProvider {
         )
     }
 
+    internal fun formatClaudeDisplayName(id: String): String {
+        val rawParts = id.trim().split('-').filter { it.isNotBlank() }
+        if (rawParts.isEmpty()) return id
+        val merged = mutableListOf<String>()
+        var i = 0
+        while (i < rawParts.size) {
+            val cur = rawParts[i]
+            val next = rawParts.getOrNull(i + 1)
+            if (cur.all { it.isDigit() } && cur.length <= 2 &&
+                next != null && next.all { it.isDigit() } && next.length <= 2
+            ) {
+                merged.add("$cur.$next")
+                i += 2
+            } else {
+                merged.add(
+                    cur.replaceFirstChar { ch ->
+                        if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+                    },
+                )
+                i++
+            }
+        }
+        return merged.joinToString(" ")
+    }
+
     internal fun filterAndSortModels(descriptors: List<RawClaudeModelDescriptor>): List<AiModelOption> {
         val byId = LinkedHashMap<String, AiModelOption>()
         for (item in descriptors) {
             val id = item.id.trim()
             if (id.isBlank()) continue
-            val label = item.displayName.trim().ifBlank { id }
+            val rawDisplay = item.displayName.trim()
+            val label = if (rawDisplay.isNotBlank() && !rawDisplay.contains('-')) {
+                rawDisplay
+            } else {
+                formatClaudeDisplayName(id)
+            }
             val folder = classifyClaudeFolder(id)
             byId.putIfAbsent(
                 id,
@@ -293,8 +318,8 @@ object ClaudeAiProvider : AiProvider {
             )
         }
         return byId.values.sortedWith(
-            compareBy<AiModelOption> { claudeFolderRank(it.folder) }
-                .thenByDescending { claudeVersionRank(it.id) }
+            compareByDescending<AiModelOption> { claudeVersionRank(it.id) }
+                .thenBy { claudeTierRank(it.id) }
                 .thenBy { if (DATED_SNAPSHOT_REGEX.containsMatchIn(it.id.lowercase())) 1 else 0 }
                 .thenBy { it.label.lowercase() },
         )
