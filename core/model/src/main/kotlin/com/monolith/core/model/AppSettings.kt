@@ -21,6 +21,7 @@ data class AppSettings(
     val hapticSwitchToggle: Boolean = true,
     val explorerSortBy: SortBy = SortBy.NAME,
     val explorerSortOrder: SortOrder = SortOrder.ASCENDING,
+    val explorerViewMode: ViewMode = ViewMode.LIST,
     val autoCheckUpdates: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
     val ignoredUpdateVersion: String = "",

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,6 +33,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -55,6 +62,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.SdStorage
@@ -64,6 +72,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,9 +110,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -129,6 +140,7 @@ import com.monolith.core.model.SortBy
 import com.monolith.core.model.SortOrder
 import com.monolith.core.model.ThemeMode
 import com.monolith.core.model.VfsNode
+import com.monolith.core.model.ViewMode
 import com.monolith.core.ui.components.CornerMenuItem
 import com.monolith.core.ui.components.MonolithCornerMenuOverlay
 import com.monolith.core.ui.components.MonolithDialog
@@ -286,6 +298,7 @@ fun ExplorerScreen(
     val fileAccessHistory by FileAccessHistoryStore.history.collectAsState()
     val sortBy = appSettings.explorerSortBy
     val sortOrder = appSettings.explorerSortOrder
+    val viewMode = appSettings.explorerViewMode
     var menuExpanded by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -1238,89 +1251,123 @@ fun ExplorerScreen(
                     },
                 ) {
                     val listState = rememberLazyListState()
+                    val gridState = rememberLazyGridState()
                     var previousSort by remember { mutableStateOf(sortBy to sortOrder) }
-                    LaunchedEffect(sortBy, sortOrder) {
+                    LaunchedEffect(sortBy, sortOrder, viewMode) {
                         val currentSort = sortBy to sortOrder
                         if (previousSort != currentSort) {
                             previousSort = currentSort
                             listState.scrollToItem(0)
+                            gridState.scrollToItem(0)
                         }
                     }
                     val displayedNodes = remember(nodes, searchQuery, searchVisible) {
                         val q = if (searchVisible) searchQuery.trim() else ""
                         if (q.isEmpty()) nodes else nodes.filter { it.name.contains(q, ignoreCase = true) }
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                translationY = contentOffsetDp.dp.toPx()
-                            },
-                    ) {
-                    items(
-                        items = displayedNodes,
-                        key = { it.id },
-                        contentType = { node -> if (node.isDirectory) 0 else 1 },
-                    ) { node ->
+                    fun handleNodeClick(node: VfsNode) {
                         val isSelected = node.path in selectedPaths
-                        FileRow(
-                            node = node,
-                            isSelected = isSelected,
-                            isOfflineCached = node.path in offlineCachedPaths,
-                            onClick = {
-                                if (selectedPaths.isNotEmpty()) {
-                                    selectedPaths = if (isSelected) {
-                                        selectedPaths - node.path
-                                    } else {
-                                        selectedPaths + node.path
-                                    }
-                                } else {
-                                    when {
-                                        node.isDirectory -> {
-                                            MonolithHaptics.folderOpen(context, view)
-                                            when (activeLocation) {
-                                                LocationType.GOOGLE_DRIVE -> driveStack = driveStack + (node.path to node.name)
-                                                LocationType.SMB -> smbStack = smbStack + (node.path to node.name)
-                                                else -> localPath = node.path
-                                            }
-                                        }
-                                        node.category == FileCategory.VIDEO || node.category == FileCategory.AUDIO -> {
-                                            MonolithHaptics.launchItem(context)
-                                            val playlist = nodes.filter { it.category == node.category }
-                                            onOpenMedia(node, playlist)
-                                        }
-                                        node.category == FileCategory.IMAGE -> {
-                                            MonolithHaptics.launchItem(context)
-                                            val images = nodes.filter { it.category == FileCategory.IMAGE }
-                                            onOpenImage(node, images)
-                                        }
-                                        node.category == FileCategory.TEXT -> {
-                                            MonolithHaptics.launchItem(context)
-                                            onOpenText(node)
-                                        }
-                                        else -> {
-                                            MonolithHaptics.launchItem(context)
-                                            onOpenOther(node)
-                                        }
+                        if (selectedPaths.isNotEmpty()) {
+                            selectedPaths = if (isSelected) {
+                                selectedPaths - node.path
+                            } else {
+                                selectedPaths + node.path
+                            }
+                        } else {
+                            when {
+                                node.isDirectory -> {
+                                    MonolithHaptics.folderOpen(context, view)
+                                    when (activeLocation) {
+                                        LocationType.GOOGLE_DRIVE -> driveStack = driveStack + (node.path to node.name)
+                                        LocationType.SMB -> smbStack = smbStack + (node.path to node.name)
+                                        else -> localPath = node.path
                                     }
                                 }
-                            },
-                            onLongClick = {
-                                MonolithHaptics.dragLift(view)
-                                selectedPaths = if (isSelected) {
-                                    selectedPaths - node.path
-                                } else {
-                                    selectedPaths + node.path
+                                node.category == FileCategory.VIDEO || node.category == FileCategory.AUDIO -> {
+                                    MonolithHaptics.launchItem(context)
+                                    val playlist = nodes.filter { it.category == node.category }
+                                    onOpenMedia(node, playlist)
                                 }
-                            },
-                        )
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
+                                node.category == FileCategory.IMAGE -> {
+                                    MonolithHaptics.launchItem(context)
+                                    val images = nodes.filter { it.category == FileCategory.IMAGE }
+                                    onOpenImage(node, images)
+                                }
+                                node.category == FileCategory.TEXT -> {
+                                    MonolithHaptics.launchItem(context)
+                                    onOpenText(node)
+                                }
+                                else -> {
+                                    MonolithHaptics.launchItem(context)
+                                    onOpenOther(node)
+                                }
+                            }
+                        }
                     }
-                }
+                    fun handleNodeLongClick(node: VfsNode) {
+                        MonolithHaptics.dragLift(view)
+                        val isSelected = node.path in selectedPaths
+                        selectedPaths = if (isSelected) {
+                            selectedPaths - node.path
+                        } else {
+                            selectedPaths + node.path
+                        }
+                    }
+                    if (viewMode == ViewMode.GRID) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 112.dp),
+                            state = gridState,
+                            contentPadding = PaddingValues(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationY = contentOffsetDp.dp.toPx()
+                                },
+                        ) {
+                            gridItems(
+                                items = displayedNodes,
+                                key = { it.id },
+                                contentType = { node -> if (node.isDirectory) 0 else 1 },
+                            ) { node ->
+                                FileGridTile(
+                                    node = node,
+                                    isSelected = node.path in selectedPaths,
+                                    isOfflineCached = node.path in offlineCachedPaths,
+                                    onClick = { handleNodeClick(node) },
+                                    onLongClick = { handleNodeLongClick(node) },
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationY = contentOffsetDp.dp.toPx()
+                                },
+                        ) {
+                            items(
+                                items = displayedNodes,
+                                key = { it.id },
+                                contentType = { node -> if (node.isDirectory) 0 else 1 },
+                            ) { node ->
+                                FileRow(
+                                    node = node,
+                                    isSelected = node.path in selectedPaths,
+                                    isOfflineCached = node.path in offlineCachedPaths,
+                                    onClick = { handleNodeClick(node) },
+                                    onLongClick = { handleNodeLongClick(node) },
+                                )
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1380,6 +1427,17 @@ fun ExplorerScreen(
                 ),
             )
         }
+        add(
+            CornerMenuItem(
+                id = "view_mode",
+                label = if (viewMode == ViewMode.GRID) "Listenansicht" else "Galerieansicht",
+                icon = if (viewMode == ViewMode.GRID) Icons.Outlined.ViewList else Icons.Outlined.GridView,
+                onClick = {
+                    val nextMode = if (viewMode == ViewMode.GRID) ViewMode.LIST else ViewMode.GRID
+                    AppSettingsStore.update { it.copy(explorerViewMode = nextMode) }
+                },
+            ),
+        )
         add(
             CornerMenuItem(
                 id = "sort",
@@ -2182,6 +2240,156 @@ internal fun FileRow(
         }
         if (trailingContent != null) {
             trailingContent()
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileGridTile(
+    node: VfsNode,
+    isSelected: Boolean,
+    isOfflineCached: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val supportsPreview = !node.isDirectory && (
+        !node.thumbnailUrl.isNullOrBlank() ||
+            node.category == FileCategory.IMAGE ||
+            node.category == FileCategory.VIDEO ||
+            node.category == FileCategory.AUDIO
+        )
+    val initialBitmap = remember(node.path, node.lastModifiedMs, supportsPreview) {
+        if (supportsPreview) {
+            ThumbnailEngine.getCachedListThumbnail(
+                path = node.path,
+                lastModifiedMs = node.lastModifiedMs,
+            )?.asImageBitmap()
+        } else {
+            null
+        }
+    }
+    val thumbnail by produceState<ImageBitmap?>(
+        initialValue = initialBitmap,
+        key1 = node.path,
+        key2 = node.lastModifiedMs,
+        key3 = initialBitmap,
+    ) {
+        if (!supportsPreview || initialBitmap != null) return@produceState
+        value = ThumbnailEngine.loadListThumbnail(
+            context = context,
+            path = node.path,
+            category = node.category,
+            lastModifiedMs = node.lastModifiedMs,
+            thumbnailUrl = node.thumbnailUrl,
+        )?.asImageBitmap()
+    }
+    val fallbackIcon = when (node.category) {
+        FileCategory.DIRECTORY -> Icons.Outlined.Folder
+        FileCategory.VIDEO -> Icons.Outlined.VideoFile
+        FileCategory.AUDIO -> Icons.Outlined.AudioFile
+        FileCategory.IMAGE -> Icons.Outlined.Image
+        FileCategory.ARCHIVE -> Icons.Outlined.FolderZip
+        FileCategory.TEXT, FileCategory.DOCUMENT -> Icons.Outlined.Description
+        else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    }
+    val borderColor = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isOfflineCached -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (isSelected || isOfflineCached) {
+                    Modifier.border(
+                        width = if (isSelected) 2.5.dp else 1.5.dp,
+                        color = borderColor,
+                        shape = MaterialTheme.shapes.small,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = thumbnail
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = node.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (node.category == FileCategory.VIDEO) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                        .padding(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Video",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = null,
+                    tint = if (node.isDirectory) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(34.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = node.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+            )
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = "Ausgewählt",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .background(MaterialTheme.colorScheme.surface, CircleShape),
+            )
         }
     }
 }

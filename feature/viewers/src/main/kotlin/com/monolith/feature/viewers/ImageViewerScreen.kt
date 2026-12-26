@@ -1,5 +1,8 @@
 package com.monolith.feature.viewers
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -35,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,12 +60,17 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.monolith.core.vfs.GoogleDriveAuthManager
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +101,9 @@ fun ImageViewerScreen(
         pageCount = { imagePaths.size },
     )
 
+    val context = LocalContext.current
+    val view = LocalView.current
+
     var showOverlay by remember { mutableStateOf(false) }
     var currentPageScale by remember { mutableFloatStateOf(1f) }
     var rotationTrigger by remember { mutableIntStateOf(0) }
@@ -99,6 +111,62 @@ fun ImageViewerScreen(
 
     val currentPage = pagerState.currentPage
     val currentPath = imagePaths.getOrElse(currentPage) { "" }
+
+    // Echtes Vollbild: Systemleisten ausblenden, solange das Overlay ausgeblendet ist.
+    DisposableEffect(view, showOverlay) {
+        val window = context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (showOverlay) {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { }
+    }
+
+    DisposableEffect(view) {
+        onDispose {
+            val window = context.findActivity()?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // Vorausladen der benachbarten Bilder für flüssiges Blättern (auch bei Google Drive).
+    LaunchedEffect(currentPage, imagePaths) {
+        val prefetchIndices = listOf(currentPage + 1, currentPage - 1, currentPage + 2)
+            .filter { it in imagePaths.indices && it != currentPage }
+            .distinct()
+        if (prefetchIndices.isEmpty()) return@LaunchedEffect
+        val needsDriveToken = prefetchIndices.any { idx ->
+            val p = imagePaths[idx]
+            isRemoteImageUrl(p) && p.contains("googleapis.com/drive/", ignoreCase = true)
+        }
+        val driveToken = if (needsDriveToken) {
+            GoogleDriveAuthManager.getAccessToken(context)
+        } else {
+            null
+        }
+        val imageLoader = context.imageLoader
+        prefetchIndices.forEach { idx ->
+            val targetPath = imagePaths[idx]
+            val isRemote = isRemoteImageUrl(targetPath)
+            val isDrive = isRemote && targetPath.contains("googleapis.com/drive/", ignoreCase = true)
+            val request = ImageRequest.Builder(context)
+                .data(if (isRemote) targetPath else File(targetPath))
+                .apply {
+                    if (isDrive && !driveToken.isNullOrBlank()) {
+                        addHeader("Authorization", "Bearer $driveToken")
+                    }
+                }
+                .build()
+            imageLoader.enqueue(request)
+        }
+    }
     val currentFile = remember(currentPath) { File(currentPath) }
     val currentDisplayName = imageNames.getOrNull(currentPage)?.takeIf { it.isNotBlank() }
         ?: currentFile.name
@@ -140,6 +208,7 @@ fun ImageViewerScreen(
     ) {
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             userScrollEnabled = currentPageScale <= 1.05f,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
@@ -501,6 +570,15 @@ private suspend fun loadImageMetadata(path: String): ImageMetadata? = withContex
         widthPx = options.outWidth.coerceAtLeast(0),
         heightPx = options.outHeight.coerceAtLeast(0),
     )
+}
+
+private fun isRemoteImageUrl(path: String): Boolean =
+    path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun formatFileSize(bytes: Long): String {
