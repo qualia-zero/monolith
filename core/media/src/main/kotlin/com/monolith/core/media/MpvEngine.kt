@@ -402,6 +402,16 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         MPVLib.setPropertyString("hwdec", if (enabled) "mediacodec,mediacodec-copy" else "no")
     }
 
+    fun reloadCurrentMediaAtPosition() {
+        if (!initialized) return
+        val state = _uiState.value
+        if (state.mediaUri.isBlank() || isMpvIdle()) return
+        reloadCurrentMedia(
+            startPosMs = state.positionMs,
+            autoPlay = state.isPlaying,
+        )
+    }
+
     fun setPreload(enabled: Boolean, limitMb: Int) {
         val sanitized = limitMb.coerceAtLeast(0)
         PlayerSettingsStore.update { it.copy(preloadEnabled = enabled, preloadLimitMb = sanitized) }

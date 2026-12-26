@@ -158,8 +158,16 @@ fun PlayerScreen(
 
     if (showSettingsSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val initialPreload = remember { settings.preloadEnabled to settings.preloadLimitMb }
+        val latestSettings by rememberUpdatedState(settings)
         ModalBottomSheet(
-            onDismissRequest = { showSettingsSheet = false },
+            onDismissRequest = {
+                showSettingsSheet = false
+                val currentPreload = latestSettings.preloadEnabled to latestSettings.preloadLimitMb
+                if (currentPreload != initialPreload) {
+                    MpvEngine.reloadCurrentMediaAtPosition()
+                }
+            },
             sheetState = sheetState,
             shape = MaterialTheme.shapes.large,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
