@@ -660,13 +660,6 @@ private fun SeekBarRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = timeTextColor,
             )
-            if (showBufferIndicator && !isDragging && cacheDurationSec >= 1.0) {
-                Text(
-                    text = "Vorgeladen: ${formatDuration((cacheDurationSec * 1000.0).toLong())}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = timeTextColor.copy(alpha = 0.72f),
-                )
-            }
             Text(
                 text = formatDuration(safeDuration),
                 style = MaterialTheme.typography.labelSmall,
