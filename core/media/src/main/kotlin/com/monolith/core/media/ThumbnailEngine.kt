@@ -14,7 +14,9 @@ import com.monolith.core.common.MonolithDiagnostics
 import com.monolith.core.model.FileCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -42,7 +44,7 @@ object ThumbnailEngine {
     const val ART_SIZE_SMALL = 192
     const val LIST_THUMB_DEFAULT_PX = 512
 
-    private const val LIST_CACHE_SCHEMA = "v3"
+    private const val LIST_CACHE_SCHEMA = "v4"
     private const val LIST_CACHE_MAX_BYTES = 64 * 1024 * 1024 // 64 MiB
     private const val FALLBACK_GENERATE_TIMEOUT_MS = 30_000L
     private const val DRIVE_FILES_URL_PREFIX = "https://www.googleapis.com/drive/v3/files/"
@@ -54,7 +56,11 @@ object ThumbnailEngine {
 
     private val knownThumbnailUrls = ConcurrentHashMap<String, String>()
     private val latestModifiedByPath = ConcurrentHashMap<String, Long>()
+    private val pathLocks = ConcurrentHashMap<String, Mutex>()
     private val fallbackExecutor = Executors.newCachedThreadPool()
+
+    private fun lockForPath(normalizedPath: String): Mutex =
+        pathLocks.computeIfAbsent(normalizedPath) { Mutex() }
 
     /**
      * Normalizes a media URI or file path to the canonical VFS/local path used for thumbnail caching.
@@ -113,7 +119,7 @@ object ThumbnailEngine {
     var smbPathResolver: ((String) -> String?)? = null
 
     /**
-     * Loads, downsamples, and caches a square-cropped thumbnail for list rows on [Dispatchers.IO].
+     * Loads, downsamples (aspect-preserving), and caches a thumbnail on [Dispatchers.IO].
      */
     suspend fun loadListThumbnail(
         context: Context,
@@ -133,106 +139,115 @@ object ThumbnailEngine {
         getCachedListThumbnail(normalizedPath, lastModifiedMs, targetPx)?.let {
             return@withContext it
         }
-        readDiskThumbnail(context, cacheKey)?.let { diskBmp ->
-            listThumbnailCache.put(cacheKey, diskBmp)
-            latestModifiedByPath[normalizedPath] = lastModifiedMs
-            return@withContext diskBmp
-        }
+        lockForPath(normalizedPath).withLock {
+            getCachedListThumbnail(normalizedPath, lastModifiedMs, targetPx)?.let {
+                return@withContext it
+            }
+            readDiskThumbnail(context, cacheKey)?.let { diskBmp ->
+                listThumbnailCache.put(cacheKey, diskBmp)
+                latestModifiedByPath[normalizedPath] = lastModifiedMs
+                return@withContext diskBmp
+            }
 
-        val isDriveFile = normalizedPath.startsWith("gdrive://")
-        val isSmbFile = normalizedPath.startsWith("smb://")
-        val isDriveVideo = isDriveFile && category == FileCategory.VIDEO
-        var effectiveThumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() }
-            ?: knownThumbnailUrls[normalizedPath]
+            val isDriveFile = normalizedPath.startsWith("gdrive://")
+            val isSmbFile = normalizedPath.startsWith("smb://")
+            val isDriveVideo = isDriveFile && category == FileCategory.VIDEO
+            var effectiveThumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() }
+                ?: knownThumbnailUrls[normalizedPath]
 
-        if (!isDriveFile && !isSmbFile && isRemoteUri(normalizedPath) && effectiveThumbnailUrl.isNullOrBlank()) {
-            MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
-            return@withContext null
-        }
-        if (!isDriveFile && !isSmbFile && !isRemoteUri(normalizedPath) &&
-            category != FileCategory.IMAGE &&
-            category != FileCategory.VIDEO &&
-            category != FileCategory.AUDIO
-        ) {
-            return@withContext null
-        }
+            if (!isDriveFile && !isSmbFile && isRemoteUri(normalizedPath) && effectiveThumbnailUrl.isNullOrBlank()) {
+                MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
+                return@withContext null
+            }
+            if (!isDriveFile && !isSmbFile && !isRemoteUri(normalizedPath) &&
+                category != FileCategory.IMAGE &&
+                category != FileCategory.VIDEO &&
+                category != FileCategory.AUDIO
+            ) {
+                return@withContext null
+            }
 
-        val decoded = try {
-            when {
-                isSmbFile -> {
-                    val streamUrl = smbStreamUrlProvider?.invoke(normalizedPath)
-                    if (streamUrl.isNullOrBlank()) {
-                        null
-                    } else {
-                        remoteExtractSemaphore.withPermit {
-                            when (category) {
-                                FileCategory.IMAGE -> decodeRemoteImageSampled(streamUrl, targetPx)
-                                FileCategory.VIDEO -> runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
-                                    retriever.setDataSource(streamUrl, emptyMap())
-                                    decodeEmbeddedPicture(retriever, targetPx) ?: extractNonBlackVideoFrame(retriever, targetPx)
+            val decoded = try {
+                when {
+                    isSmbFile -> {
+                        val streamUrl = smbStreamUrlProvider?.invoke(normalizedPath)
+                        if (streamUrl.isNullOrBlank()) {
+                            null
+                        } else {
+                            remoteExtractSemaphore.withPermit {
+                                when (category) {
+                                    FileCategory.IMAGE -> decodeRemoteImageSampled(streamUrl, targetPx)
+                                    FileCategory.VIDEO -> runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
+                                        retriever.setDataSource(streamUrl, emptyMap())
+                                        decodeEmbeddedPicture(retriever, targetPx) ?: extractNonBlackVideoFrame(retriever, targetPx)
+                                    }
+                                    FileCategory.AUDIO -> runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
+                                        retriever.setDataSource(streamUrl, emptyMap())
+                                        decodeEmbeddedPicture(retriever, targetPx)
+                                    }
+                                    else -> null
                                 }
-                                FileCategory.AUDIO -> runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
-                                    retriever.setDataSource(streamUrl, emptyMap())
-                                    decodeEmbeddedPicture(retriever, targetPx)
-                                }
-                                else -> null
                             }
                         }
                     }
-                }
-                isDriveVideo -> {
-                    val extracted = remoteExtractSemaphore.withPermit {
-                        decodeDriveVideoFallback(normalizedPath, targetPx)
+                    isDriveVideo -> {
+                        val extracted = remoteExtractSemaphore.withPermit {
+                            decodeDriveVideoFallback(normalizedPath, targetPx)
+                        }
+                        if (extracted != null) {
+                            extracted
+                        } else {
+                            if (effectiveThumbnailUrl == null) {
+                                effectiveThumbnailUrl = fetchDriveThumbnailLink(normalizedPath)?.also {
+                                    knownThumbnailUrls[normalizedPath] = it
+                                }
+                            }
+                            effectiveThumbnailUrl?.let {
+                                decodeRemoteThumbnail(upgradeDriveThumbnailUrl(it, targetPx))
+                            }
+                        }
                     }
-                    if (extracted != null) {
-                        extracted
-                    } else {
+                    isDriveFile -> {
                         if (effectiveThumbnailUrl == null) {
                             effectiveThumbnailUrl = fetchDriveThumbnailLink(normalizedPath)?.also {
                                 knownThumbnailUrls[normalizedPath] = it
                             }
                         }
-                        effectiveThumbnailUrl?.let {
-                            decodeRemoteThumbnail(upgradeDriveThumbnailUrl(it, targetPx))
+                        if (effectiveThumbnailUrl.isNullOrBlank()) {
+                            MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
+                            null
+                        } else {
+                            decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
                         }
                     }
-                }
-                isDriveFile -> {
-                    if (effectiveThumbnailUrl == null) {
-                        effectiveThumbnailUrl = fetchDriveThumbnailLink(normalizedPath)?.also {
-                            knownThumbnailUrls[normalizedPath] = it
-                        }
-                    }
-                    if (effectiveThumbnailUrl.isNullOrBlank()) {
-                        MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
-                        null
-                    } else {
-                        decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
+                    !effectiveThumbnailUrl.isNullOrBlank() -> decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
+                    else -> when (category) {
+                        FileCategory.IMAGE -> decodeSampledImage(context, normalizedPath, targetPx)
+                        FileCategory.VIDEO -> decodeVideoListThumbnail(context, normalizedPath, targetPx)
+                        FileCategory.AUDIO -> decodeAudioCoverThumbnail(context, normalizedPath, targetPx)
+                        else -> null
                     }
                 }
-                !effectiveThumbnailUrl.isNullOrBlank() -> decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
-                else -> when (category) {
-                    FileCategory.IMAGE -> decodeSampledImage(context, normalizedPath, targetPx)
-                    FileCategory.VIDEO -> decodeVideoListThumbnail(context, normalizedPath, targetPx)
-                    FileCategory.AUDIO -> decodeAudioCoverThumbnail(context, normalizedPath, targetPx)
-                    else -> null
-                }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            MonolithDiagnostics.logWarn("ThumbnailEngine", "List thumbnail load failed for $normalizedPath: ${t.message}")
-            null
-        } ?: return@withContext null
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                MonolithDiagnostics.logWarn("ThumbnailEngine", "List thumbnail load failed for $normalizedPath: ${t.message}")
+                null
+            } ?: return@withContext null
 
-        val prepared = centerCropScale(decoded, targetPx)
-        if (prepared !== decoded) {
-            decoded.recycle()
+            val argb = ensureArgb8888(decoded)
+            if (argb !== decoded) {
+                decoded.recycle()
+            }
+            val prepared = scaleAspectPreserving(argb, targetPx, targetPx)
+            if (prepared !== argb) {
+                argb.recycle()
+            }
+            listThumbnailCache.put(cacheKey, prepared)
+            latestModifiedByPath[normalizedPath] = lastModifiedMs
+            writeDiskThumbnail(context, cacheKey, prepared)
+            prepared
         }
-        listThumbnailCache.put(cacheKey, prepared)
-        latestModifiedByPath[normalizedPath] = lastModifiedMs
-        writeDiskThumbnail(context, cacheKey, prepared)
-        prepared
     }
 
     private fun diskCacheFile(context: Context, cacheKey: String, ext: String = "jpg"): File {
@@ -396,7 +411,8 @@ object ThumbnailEngine {
     }
 
     /**
-     * Loads and scales artwork or a representative non-black video frame on [Dispatchers.IO].
+     * Loads and scales artwork or a representative non-black video frame on [Dispatchers.IO],
+     * reusing the shared thumbnail cache so each item is only fetched once.
      */
     suspend fun loadMediaThumbnail(
         context: Context,
@@ -409,53 +425,86 @@ object ThumbnailEngine {
         val isLocalProxyStream = uriString.startsWith("http://127.0.0.1:")
         if (isRemote && !isDriveStream && !isLocalProxyStream) return@withContext null
 
-        val raw = when {
-            isLocalProxyStream -> {
-                runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
-                    retriever.setDataSource(uriString, emptyMap())
-                    extractRetrieverMediaArt(retriever, isVideo)
-                }
-            }
-            isDriveStream -> {
-                val token = cloudTokenProvider?.invoke()?.takeIf { it.isNotBlank() }
-                    ?: return@withContext null
-                runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
-                    retriever.setDataSource(uriString, mapOf("Authorization" to "Bearer $token"))
-                    extractRetrieverMediaArt(retriever, isVideo)
-                } ?: run {
-                    val gdrivePath = resolveMediaPath(uriString)
-                    val thumbUrl = knownThumbnailUrls[gdrivePath]
-                        ?: fetchDriveThumbnailLink(gdrivePath)?.also { knownThumbnailUrls[gdrivePath] = it }
-                    thumbUrl?.let { decodeRemoteThumbnail(it) }
-                }
-            }
-            else -> {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    setDataSource(context, retriever, uriString)
-                    extractRetrieverMediaArt(retriever, isVideo)
-                } catch (t: Throwable) {
-                    MonolithDiagnostics.logWarn("ThumbnailEngine", "Thumbnail load failed for $uriString: ${t.message}")
-                    null
-                } finally {
-                    runCatching { retriever.release() }
-                }
-            }
+        val normalizedPath = resolveMediaPath(uriString)
+        val isLocalFile = !isRemote && !normalizedPath.startsWith("gdrive://") && !normalizedPath.startsWith("smb://")
+        val lastModifiedMs = when {
+            isLocalFile && !normalizedPath.startsWith("content://") ->
+                runCatching { File(normalizedPath).lastModified() }.getOrDefault(0L)
+            else -> latestModifiedByPath[normalizedPath] ?: 0L
         }
 
-        val source = raw ?: return@withContext null
-        val argb = ensureArgb8888(source)
-        if (argb !== source) {
-            source.recycle()
+        getCachedListThumbnail(normalizedPath, lastModifiedMs, LIST_THUMB_DEFAULT_PX)?.let {
+            return@withContext it
         }
+        lockForPath(normalizedPath).withLock {
+            val effectiveModified = latestModifiedByPath[normalizedPath] ?: lastModifiedMs
+            getCachedListThumbnail(normalizedPath, effectiveModified, LIST_THUMB_DEFAULT_PX)?.let {
+                return@withContext it
+            }
+            val cacheKey = listCacheKey(normalizedPath, effectiveModified, LIST_THUMB_DEFAULT_PX)
+            readDiskThumbnail(context, cacheKey)?.let { diskBmp ->
+                listThumbnailCache.put(cacheKey, diskBmp)
+                latestModifiedByPath[normalizedPath] = effectiveModified
+                return@withContext diskBmp
+            }
+            if (effectiveModified != 0L) {
+                val fallbackKey = listCacheKey(normalizedPath, 0L, LIST_THUMB_DEFAULT_PX)
+                readDiskThumbnail(context, fallbackKey)?.let { diskBmp ->
+                    listThumbnailCache.put(fallbackKey, diskBmp)
+                    return@withContext diskBmp
+                }
+            }
 
-        val maxW = if (argb.width >= argb.height) ART_MAX_LONG else ART_MAX_SHORT
-        val maxH = if (argb.width >= argb.height) ART_MAX_SHORT else ART_MAX_LONG
-        val scaled = scaleAspectPreserving(argb, maxW, maxH)
-        if (scaled !== argb) {
-            argb.recycle()
+            val raw = when {
+                isLocalProxyStream -> {
+                    runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
+                        retriever.setDataSource(uriString, emptyMap())
+                        extractRetrieverMediaArt(retriever, isVideo)
+                    }
+                }
+                isDriveStream -> {
+                    val token = cloudTokenProvider?.invoke()?.takeIf { it.isNotBlank() }
+                        ?: return@withContext null
+                    runRetrieverWithTimeout(FALLBACK_GENERATE_TIMEOUT_MS) { retriever ->
+                        retriever.setDataSource(uriString, mapOf("Authorization" to "Bearer $token"))
+                        extractRetrieverMediaArt(retriever, isVideo)
+                    } ?: run {
+                        val thumbUrl = knownThumbnailUrls[normalizedPath]
+                            ?: fetchDriveThumbnailLink(normalizedPath)?.also { knownThumbnailUrls[normalizedPath] = it }
+                        thumbUrl?.let {
+                            decodeRemoteThumbnail(upgradeDriveThumbnailUrl(it, LIST_THUMB_DEFAULT_PX))
+                        }
+                    }
+                }
+                else -> {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        setDataSource(context, retriever, uriString)
+                        extractRetrieverMediaArt(retriever, isVideo)
+                    } catch (t: Throwable) {
+                        MonolithDiagnostics.logWarn("ThumbnailEngine", "Thumbnail load failed for $uriString: ${t.message}")
+                        null
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+            }
+
+            val source = raw ?: return@withContext null
+            val argb = ensureArgb8888(source)
+            if (argb !== source) {
+                source.recycle()
+            }
+
+            val scaled = scaleAspectPreserving(argb, LIST_THUMB_DEFAULT_PX, LIST_THUMB_DEFAULT_PX)
+            if (scaled !== argb) {
+                argb.recycle()
+            }
+            listThumbnailCache.put(cacheKey, scaled)
+            latestModifiedByPath[normalizedPath] = effectiveModified
+            writeDiskThumbnail(context, cacheKey, scaled)
+            scaled
         }
-        scaled
     }
 
     private fun extractRetrieverMediaArt(
@@ -744,43 +793,6 @@ object ThumbnailEngine {
     }
 
     /**
-     * Scales [src] so its shorter edge matches [targetPx] (when larger) and center-crops to a square.
-     */
-    private fun centerCropScale(src: Bitmap, targetPx: Int): Bitmap {
-        val argb = ensureArgb8888(src)
-        val w = argb.width
-        val h = argb.height
-        if (w <= 0 || h <= 0) return argb
-
-        val minEdge = minOf(w, h)
-        val scaled = if (minEdge > targetPx) {
-            val scale = targetPx.toFloat() / minEdge.toFloat()
-            val scaledW = (w * scale).roundToInt().coerceAtLeast(targetPx)
-            val scaledH = (h * scale).roundToInt().coerceAtLeast(targetPx)
-            Bitmap.createScaledBitmap(argb, scaledW, scaledH, true)
-        } else {
-            argb
-        }
-
-        val cropSize = minOf(scaled.width, scaled.height, targetPx)
-        val result = if (scaled.width == cropSize && scaled.height == cropSize) {
-            scaled
-        } else {
-            val x = ((scaled.width - cropSize) / 2).coerceAtLeast(0)
-            val y = ((scaled.height - cropSize) / 2).coerceAtLeast(0)
-            Bitmap.createBitmap(scaled, x, y, cropSize, cropSize)
-        }
-
-        if (scaled !== argb && scaled !== result) {
-            scaled.recycle()
-        }
-        if (argb !== src && argb !== result) {
-            argb.recycle()
-        }
-        return result
-    }
-
-    /**
      * Returns the total size in bytes of all files in the thumbnail disk cache directory.
      */
     fun diskCacheSizeBytes(context: Context): Long {
@@ -796,6 +808,7 @@ object ThumbnailEngine {
         listThumbnailCache.evictAll()
         knownThumbnailUrls.clear()
         latestModifiedByPath.clear()
+        pathLocks.clear()
         File(context.applicationContext.cacheDir, "thumb_cache").deleteRecursively()
     }
 }
