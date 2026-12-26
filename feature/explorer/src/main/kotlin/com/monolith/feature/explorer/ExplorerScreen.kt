@@ -1210,7 +1210,7 @@ fun ExplorerScreen(
                 } else {
                     pullState.distanceFraction.coerceIn(0f, 1.2f) * 68f
                 }
-                val contentOffsetDp by animateFloatAsState(
+                val contentOffsetDpState = animateFloatAsState(
                     targetValue = targetContentOffsetDp,
                     label = "pullRefreshContentOffset",
                 )
@@ -1321,7 +1321,7 @@ fun ExplorerScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    translationY = contentOffsetDp.dp.toPx()
+                                    translationY = contentOffsetDpState.value.dp.toPx()
                                 },
                         ) {
                             gridItems(
@@ -1344,7 +1344,7 @@ fun ExplorerScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    translationY = contentOffsetDp.dp.toPx()
+                                    translationY = contentOffsetDpState.value.dp.toPx()
                                 },
                         ) {
                             items(

@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -69,7 +70,9 @@ import com.monolith.core.vfs.SyncRuleStore
 import com.monolith.core.vfs.SyncScheduler
 import com.monolith.feature.explorer.downloader.DownloaderSettingsStore
 import com.monolith.feature.explorer.update.UpdateAvailableDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -81,6 +84,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     AppSettingsStore.init(context)
     PlayerSettingsStore.init(context)
     FileAccessHistoryStore.init(context)
@@ -316,13 +320,15 @@ fun SettingsScreen(
 
             var cacheRefreshTick by remember { mutableIntStateOf(0) }
             var showClearDownloadsConfirm by remember { mutableStateOf(false) }
-            val cachedBytes = remember(cacheRefreshTick) {
-                val shareDir = File(context.cacheDir, "shared_drive")
-                val driveDir = File(context.cacheDir, "gdrive_dir_cache")
-                val smbDir = File(context.cacheDir, "smb_dir_cache")
-                val smbPreviewDir = File(context.cacheDir, "smb_preview")
-                folderSizeBytes(shareDir) + folderSizeBytes(driveDir) +
-                    folderSizeBytes(smbDir) + folderSizeBytes(smbPreviewDir)
+            val cachedBytes by produceState(initialValue = 0L, cacheRefreshTick) {
+                value = withContext(Dispatchers.IO) {
+                    val shareDir = File(context.cacheDir, "shared_drive")
+                    val driveDir = File(context.cacheDir, "gdrive_dir_cache")
+                    val smbDir = File(context.cacheDir, "smb_dir_cache")
+                    val smbPreviewDir = File(context.cacheDir, "smb_preview")
+                    folderSizeBytes(shareDir) + folderSizeBytes(driveDir) +
+                        folderSizeBytes(smbDir) + folderSizeBytes(smbPreviewDir)
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,11 +361,13 @@ fun SettingsScreen(
                     confirmLabel = "Löschen",
                     onConfirmClick = {
                         showClearDownloadsConfirm = false
-                        File(context.cacheDir, "shared_drive").deleteRecursively()
-                        File(context.cacheDir, "gdrive_dir_cache").deleteRecursively()
-                        File(context.cacheDir, "smb_dir_cache").deleteRecursively()
-                        File(context.cacheDir, "smb_preview").deleteRecursively()
-                        cacheRefreshTick++
+                        scope.launch(Dispatchers.IO) {
+                            File(context.cacheDir, "shared_drive").deleteRecursively()
+                            File(context.cacheDir, "gdrive_dir_cache").deleteRecursively()
+                            File(context.cacheDir, "smb_dir_cache").deleteRecursively()
+                            File(context.cacheDir, "smb_preview").deleteRecursively()
+                            cacheRefreshTick++
+                        }
                     },
                 ) {
                     Text(
@@ -373,7 +381,11 @@ fun SettingsScreen(
 
             var thumbRefreshTick by remember { mutableIntStateOf(0) }
             var showResetThumbsConfirm by remember { mutableStateOf(false) }
-            val thumbBytes = remember(thumbRefreshTick) { ThumbnailEngine.diskCacheSizeBytes(context) }
+            val thumbBytes by produceState(initialValue = 0L, thumbRefreshTick) {
+                value = withContext(Dispatchers.IO) {
+                    ThumbnailEngine.diskCacheSizeBytes(context)
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -404,8 +416,10 @@ fun SettingsScreen(
                     confirmLabel = "Zurücksetzen",
                     onConfirmClick = {
                         showResetThumbsConfirm = false
-                        ThumbnailEngine.clearAllCaches(context)
-                        thumbRefreshTick++
+                        scope.launch(Dispatchers.IO) {
+                            ThumbnailEngine.clearAllCaches(context)
+                            thumbRefreshTick++
+                        }
                     },
                 ) {
                     Text(
@@ -719,6 +733,7 @@ private fun HapticsSubmenuScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

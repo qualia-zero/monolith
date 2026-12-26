@@ -57,7 +57,12 @@ object ThumbnailEngine {
     private val knownThumbnailUrls = ConcurrentHashMap<String, String>()
     private val latestModifiedByPath = ConcurrentHashMap<String, Long>()
     private val pathLocks = ConcurrentHashMap<String, Mutex>()
-    private val fallbackExecutor = Executors.newCachedThreadPool()
+    private val hexChars = "0123456789abcdef".toCharArray()
+    @Volatile
+    private var cachedThumbDir: File? = null
+    private val fallbackExecutor = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "monolith-thumb-extractor").apply { isDaemon = true }
+    }
 
     private fun lockForPath(normalizedPath: String): Mutex =
         pathLocks.computeIfAbsent(normalizedPath) { Mutex() }
@@ -250,21 +255,41 @@ object ThumbnailEngine {
         }
     }
 
+    private fun getThumbCacheDir(context: Context): File {
+        cachedThumbDir?.let { if (it.isDirectory) return it }
+        return synchronized(this) {
+            cachedThumbDir?.let { if (it.isDirectory) return@synchronized it }
+            File(context.applicationContext.cacheDir, "thumb_cache").apply {
+                mkdirs()
+                cachedThumbDir = this
+            }
+        }
+    }
+
+    private fun toHex(bytes: ByteArray): String {
+        val out = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            out[i * 2] = hexChars[v ushr 4]
+            out[i * 2 + 1] = hexChars[v and 0x0F]
+        }
+        return String(out)
+    }
+
     private fun diskCacheFile(context: Context, cacheKey: String, ext: String = "jpg"): File {
-        val dir = File(context.applicationContext.cacheDir, "thumb_cache").apply { mkdirs() }
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(cacheKey.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        val dir = getThumbCacheDir(context)
+        val digest = toHex(MessageDigest.getInstance("SHA-256").digest(cacheKey.toByteArray(Charsets.UTF_8)))
         return File(dir, "$digest.$ext")
     }
 
     private fun readDiskThumbnail(context: Context, cacheKey: String): Bitmap? {
         return runCatching {
             val jpgFile = diskCacheFile(context, cacheKey, "jpg")
-            val file = if (jpgFile.isFile) jpgFile else diskCacheFile(context, cacheKey, "png")
+            val isJpg = jpgFile.isFile
+            val file = if (isJpg) jpgFile else diskCacheFile(context, cacheKey, "png")
             if (!file.isFile) return null
             val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = if (isJpg) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeFile(file.absolutePath, opts)
         }.getOrNull()
@@ -809,6 +834,7 @@ object ThumbnailEngine {
         knownThumbnailUrls.clear()
         latestModifiedByPath.clear()
         pathLocks.clear()
+        cachedThumbDir = null
         File(context.applicationContext.cacheDir, "thumb_cache").deleteRecursively()
     }
 }

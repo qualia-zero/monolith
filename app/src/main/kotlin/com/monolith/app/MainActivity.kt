@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.AppUpdateCheckResult
@@ -80,6 +81,7 @@ import com.monolith.feature.explorer.update.UpdateAvailableDialog
 import com.monolith.feature.player.PlayerActivity
 import com.monolith.feature.viewers.ImageViewerActivity
 import com.monolith.feature.viewers.TextEditorActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -114,7 +116,9 @@ class MainActivity : ComponentActivity() {
         AppSettingsStore.init(applicationContext)
         AiSettingsStore.init(applicationContext)
         DefaultAppsStore.init(applicationContext)
-        AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
+        }
         MpvEngine.bearerTokenProvider = { _ ->
             runBlocking { GoogleDriveAuthManager.getAccessToken(applicationContext) }
         }
@@ -1106,7 +1110,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermission()
-        AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
+        }
     }
 
     private fun refreshPermission() {
