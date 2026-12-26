@@ -54,6 +54,12 @@ fun TransferProgressDialog(
             progress.isFinished -> "Packen abgeschlossen."
             else -> "Archiv packen…"
         }
+        TransferOperation.SYNC -> when {
+            progress.isCancelled -> "Synchronisation abgebrochen."
+            progress.errorMessage != null -> "Synchronisation fehlgeschlagen."
+            progress.isFinished -> "Synchronisation abgeschlossen."
+            else -> "Ordner synchronisieren…"
+        }
         else -> when {
             progress.isCancelled -> "Kopieren abgebrochen."
             progress.errorMessage != null -> "Kopieren fehlgeschlagen."

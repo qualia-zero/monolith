@@ -143,6 +143,7 @@ fun AppManagerScreen(
     onNavigateToAi: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFolderInExplorer: (String) -> Unit,
+    onSelectSync: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -153,9 +154,11 @@ fun AppManagerScreen(
 
     var starMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var selectionMenuExpanded by remember { mutableStateOf(false) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var starAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var menuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
+    var selectionMenuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
 
     var allApps by remember { mutableStateOf<List<ManagedAppInfo>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -334,9 +337,10 @@ fun AppManagerScreen(
     }
 
     BackHandler(
-        enabled = selectedPackages.isNotEmpty() || starMenuExpanded || menuExpanded || searchActive,
+        enabled = selectedPackages.isNotEmpty() || starMenuExpanded || menuExpanded || selectionMenuExpanded || searchActive,
     ) {
         when {
+            selectionMenuExpanded -> selectionMenuExpanded = false
             selectedPackages.isNotEmpty() -> selectedPackages = emptySet()
             starMenuExpanded -> starMenuExpanded = false
             menuExpanded -> menuExpanded = false
@@ -347,12 +351,18 @@ fun AppManagerScreen(
         }
     }
 
+    LaunchedEffect(selectedPackages.isEmpty()) {
+        if (selectedPackages.isEmpty()) {
+            selectionMenuExpanded = false
+        }
+    }
+
     val backgroundRecedeState = animateFloatAsState(
         targetValue = if (starMenuExpanded) 1f else 0f,
         label = "appsStarMenuRecede",
     )
     val cornerMenuRecedeState = animateFloatAsState(
-        targetValue = if (menuExpanded) 1f else 0f,
+        targetValue = if (menuExpanded || selectionMenuExpanded) 1f else 0f,
         label = "appsCornerMenuRecede",
     )
 
@@ -409,33 +419,18 @@ fun AppManagerScreen(
                             ) {
                                 Icon(Icons.Outlined.SelectAll, contentDescription = "Alle auswählen")
                             }
-                            IconButton(onClick = { runExportApps(selectedApps) }) {
-                                Icon(Icons.Outlined.FileDownload, contentDescription = "Exportieren")
-                            }
-                            IconButton(onClick = { runTempCleanup(selectedApps) }) {
-                                Icon(Icons.Outlined.CleaningServices, contentDescription = "Cache leeren")
-                            }
-                            IconButton(onClick = { runBatchAudit(selectedApps) }) {
-                                Icon(
-                                    Icons.Outlined.Security,
-                                    contentDescription = "Berechtigungen & Benachrichtigungen",
-                                )
-                            }
                             IconButton(
                                 onClick = {
-                                    val uninstallable = selectedApps.filter { it.canUninstall }
-                                    if (uninstallable.isEmpty()) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                "System-Apps können nicht direkt deinstalliert werden.",
-                                            )
-                                        }
-                                    } else {
-                                        showUninstallConfirm = uninstallable
+                                    MonolithHaptics.cornerMenuOpen(context, view)
+                                    selectionMenuExpanded = !selectionMenuExpanded
+                                },
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    if (!selectionMenuExpanded && !starMenuExpanded) {
+                                        selectionMenuAnchorCenter = coords.boundsInRoot().center - rootOrigin
                                     }
                                 },
                             ) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Deinstallieren")
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Aktionen")
                             }
                         },
                     )
@@ -730,6 +725,7 @@ fun AppManagerScreen(
             onSelectStorage = onNavigateToStorage,
             onSelectDownloader = onNavigateToDownloader,
             onSelectApps = { starMenuExpanded = false },
+            onSelectSync = onSelectSync,
             onSelectAi = onNavigateToAi,
             onDismiss = { starMenuExpanded = false },
         )
@@ -772,6 +768,50 @@ fun AppManagerScreen(
             anchorCenter = menuAnchorCenter,
             items = cornerItems,
             onDismiss = { menuExpanded = false },
+        )
+
+        MonolithCornerMenuOverlay(
+            expanded = selectionMenuExpanded,
+            anchorCenter = selectionMenuAnchorCenter,
+            items = listOf(
+                CornerMenuItem(
+                    id = "apps_sel_export",
+                    label = "Exportieren",
+                    icon = Icons.Outlined.FileDownload,
+                    onClick = { runExportApps(selectedApps) },
+                ),
+                CornerMenuItem(
+                    id = "apps_sel_cache",
+                    label = "Cache leeren",
+                    icon = Icons.Outlined.CleaningServices,
+                    onClick = { runTempCleanup(selectedApps) },
+                ),
+                CornerMenuItem(
+                    id = "apps_sel_audit",
+                    label = "Berechtigungen & Benachrichtigungen",
+                    icon = Icons.Outlined.Security,
+                    onClick = { runBatchAudit(selectedApps) },
+                ),
+                CornerMenuItem(
+                    id = "apps_sel_uninstall",
+                    label = "Deinstallieren",
+                    icon = Icons.Outlined.Delete,
+                    isDestructive = true,
+                    onClick = {
+                        val uninstallable = selectedApps.filter { it.canUninstall }
+                        if (uninstallable.isEmpty()) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "System-Apps können nicht direkt deinstalliert werden.",
+                                )
+                            }
+                        } else {
+                            showUninstallConfirm = uninstallable
+                        }
+                    },
+                ),
+            ),
+            onDismiss = { selectionMenuExpanded = false },
         )
     }
 

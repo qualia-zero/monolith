@@ -24,6 +24,9 @@ object AppSettingsStore {
     private const val KEY_HAPTIC_SWITCH_TOGGLE = "haptic_switch_toggle"
     private const val KEY_EXPLORER_SORT_BY = "explorer_sort_by"
     private const val KEY_EXPLORER_SORT_ORDER = "explorer_sort_order"
+    private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+    private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+    private const val KEY_IGNORED_UPDATE_VERSION = "ignored_update_version"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -73,6 +76,9 @@ object AppSettingsStore {
             hapticSwitchToggle = sp.getBoolean(KEY_HAPTIC_SWITCH_TOGGLE, defaults.hapticSwitchToggle),
             explorerSortBy = explorerSortBy,
             explorerSortOrder = explorerSortOrder,
+            autoCheckUpdates = sp.getBoolean(KEY_AUTO_CHECK_UPDATES, defaults.autoCheckUpdates),
+            lastUpdateCheckMs = sp.getLong(KEY_LAST_UPDATE_CHECK_MS, defaults.lastUpdateCheckMs),
+            ignoredUpdateVersion = sp.getString(KEY_IGNORED_UPDATE_VERSION, defaults.ignoredUpdateVersion).orEmpty(),
         )
     }
 
@@ -90,6 +96,9 @@ object AppSettingsStore {
             ?.putBoolean(KEY_HAPTIC_SWITCH_TOGGLE, value.hapticSwitchToggle)
             ?.putString(KEY_EXPLORER_SORT_BY, value.explorerSortBy.name)
             ?.putString(KEY_EXPLORER_SORT_ORDER, value.explorerSortOrder.name)
+            ?.putBoolean(KEY_AUTO_CHECK_UPDATES, value.autoCheckUpdates)
+            ?.putLong(KEY_LAST_UPDATE_CHECK_MS, value.lastUpdateCheckMs)
+            ?.putString(KEY_IGNORED_UPDATE_VERSION, value.ignoredUpdateVersion)
             ?.apply()
     }
 }

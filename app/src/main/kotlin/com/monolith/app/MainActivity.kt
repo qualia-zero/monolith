@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
+import com.monolith.core.common.AppUpdateCheckResult
+import com.monolith.core.common.AppUpdateManager
+import com.monolith.core.common.AppUpdateRelease
 import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.MimeNormalizer
@@ -71,6 +74,8 @@ import com.monolith.feature.explorer.downloader.DownloaderScreen
 import com.monolith.feature.explorer.downloader.MediaDownloadService
 import com.monolith.feature.explorer.rememberExplorerNavigationState
 import com.monolith.feature.explorer.storage.StorageAnalysisScreen
+import com.monolith.feature.explorer.sync.SyncScreen
+import com.monolith.feature.explorer.update.UpdateAvailableDialog
 import com.monolith.feature.player.PlayerActivity
 import com.monolith.feature.viewers.ImageViewerActivity
 import com.monolith.feature.viewers.TextEditorActivity
@@ -84,6 +89,7 @@ private enum class MainDestination {
     STORAGE_ANALYSIS,
     DOWNLOADER,
     APP_MANAGER,
+    SYNC,
     AI_CHAT,
     SETTINGS,
 }
@@ -148,6 +154,25 @@ class MainActivity : ComponentActivity() {
             var highestSeenTaskId by remember { mutableStateOf(0L) }
             var focusedTransferTaskId by remember { mutableStateOf<Long?>(null) }
             var showTransferOverlay by remember { mutableStateOf(false) }
+            var availableAppUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
+            val currentVersionName = remember { AppUpdateManager.getCurrentVersionName(applicationContext) }
+
+            LaunchedEffect(Unit) {
+                val settingsNow = AppSettingsStore.settings.value
+                val now = System.currentTimeMillis()
+                val isDue = now - settingsNow.lastUpdateCheckMs >= AppUpdateManager.AUTO_CHECK_INTERVAL_MS
+                if (settingsNow.autoCheckUpdates && isDue) {
+                    val result = AppUpdateManager.checkForUpdate(applicationContext, currentVersionName)
+                    if (result !is AppUpdateCheckResult.Failed) {
+                        AppSettingsStore.update { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
+                    }
+                    if (result is AppUpdateCheckResult.UpdateAvailable &&
+                        result.release.versionName != settingsNow.ignoredUpdateVersion
+                    ) {
+                        availableAppUpdate = result.release
+                    }
+                }
+            }
 
             LaunchedEffect(latestCreatedTaskId) {
                 if (latestCreatedTaskId > highestSeenTaskId) {
@@ -513,6 +538,9 @@ class MainActivity : ComponentActivity() {
                             onSelectApps = {
                                 activeDestination = MainDestination.APP_MANAGER
                             },
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
+                            },
                             onNavigateToAi = {
                                 aiCurrentDirectory = explorerNavState.localPath
                                 activeDestination = MainDestination.AI_CHAT
@@ -578,6 +606,9 @@ class MainActivity : ComponentActivity() {
                             onSelectApps = {
                                 activeDestination = MainDestination.APP_MANAGER
                             },
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
+                            },
                             onNavigateToAi = {
                                 aiCurrentDirectory = explorerNavState.localPath
                                 activeDestination = MainDestination.AI_CHAT
@@ -607,6 +638,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectApps = {
                                 activeDestination = MainDestination.APP_MANAGER
+                            },
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
                             },
                             onNavigateToAi = {
                                 aiCurrentDirectory = explorerNavState.localPath
@@ -667,6 +701,37 @@ class MainActivity : ComponentActivity() {
                                 activeDestination = MainDestination.SETTINGS
                             },
                             onOpenFolderInExplorer = ::openLocalFolderInExplorer,
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
+                            },
+                        )
+                    }
+                    MainDestination.SYNC -> {
+                        SyncScreen(
+                            onNavigateToFiles = { activeDestination = MainDestination.EXPLORER },
+                            onNavigateToArchives = {
+                                archiveLaunchNonce++
+                                archiveLaunchRequest = ArchiveLaunchRequest(nonce = archiveLaunchNonce)
+                                activeDestination = MainDestination.ARCHIVE_TOOL
+                            },
+                            onNavigateToStorage = {
+                                storageInitialRootPath = explorerNavState.activeLocalRootPath
+                                activeDestination = MainDestination.STORAGE_ANALYSIS
+                            },
+                            onNavigateToDownloader = {
+                                activeDestination = MainDestination.DOWNLOADER
+                            },
+                            onSelectApps = {
+                                activeDestination = MainDestination.APP_MANAGER
+                            },
+                            onNavigateToAi = {
+                                aiCurrentDirectory = explorerNavState.localPath
+                                activeDestination = MainDestination.AI_CHAT
+                            },
+                            onOpenSettings = {
+                                settingsReturnDestination = MainDestination.SYNC
+                                activeDestination = MainDestination.SETTINGS
+                            },
                         )
                     }
                     MainDestination.AI_CHAT -> {
@@ -687,6 +752,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectApps = {
                                 activeDestination = MainDestination.APP_MANAGER
+                            },
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
                             },
                             onOpenSettings = {
                                 settingsReturnDestination = MainDestination.AI_CHAT
@@ -738,6 +806,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectApps = {
                                 activeDestination = MainDestination.APP_MANAGER
+                            },
+                            onSelectSync = {
+                                activeDestination = MainDestination.SYNC
                             },
                             navState = explorerNavState,
                         )
@@ -905,6 +976,17 @@ class MainActivity : ComponentActivity() {
                         request = req,
                         defaultRootDir = defaultRootDir,
                         onDismiss = { shareSavePickerRequest = null },
+                    )
+                }
+
+                availableAppUpdate?.let { release ->
+                    UpdateAvailableDialog(
+                        release = release,
+                        currentVersion = currentVersionName,
+                        onDismiss = { availableAppUpdate = null },
+                        onSkipVersion = { version ->
+                            AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
+                        },
                     )
                 }
 

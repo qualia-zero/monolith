@@ -76,6 +76,7 @@ enum class TransferOperation {
     RECYCLE,
     EXTRACT,
     COMPRESS,
+    SYNC,
 }
 
 data class TransferProgress(

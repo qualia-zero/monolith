@@ -195,6 +195,7 @@ fun ExplorerScreen(
     onOpenArchiveTool: (initialArchivePath: String?, initialPackPaths: List<String>, initialMode: ArchiveToolMode?) -> Unit = { _, _, _ -> },
     onOpenStorageAnalysis: (rootPath: String) -> Unit = {},
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
     navState: ExplorerNavigationState = rememberExplorerNavigationState(),
     modifier: Modifier = Modifier,
 ) {
@@ -378,13 +379,22 @@ fun ExplorerScreen(
     }
 
     var starMenuExpanded by remember { mutableStateOf(false) }
+    var selectionMenuExpanded by remember { mutableStateOf(false) }
     var starAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var menuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
+    var selectionMenuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    BackHandler(enabled = starMenuExpanded || menuExpanded) {
+    LaunchedEffect(selectedPaths.isEmpty()) {
+        if (selectedPaths.isEmpty()) {
+            selectionMenuExpanded = false
+        }
+    }
+
+    BackHandler(enabled = starMenuExpanded || menuExpanded || selectionMenuExpanded) {
         starMenuExpanded = false
         menuExpanded = false
+        selectionMenuExpanded = false
     }
 
     BackHandler(enabled = selectedPaths.isNotEmpty() || canNavigateUp) {
@@ -500,7 +510,7 @@ fun ExplorerScreen(
             label = "starMenuBackgroundRecede",
         )
         val cornerMenuRecedeState = animateFloatAsState(
-            targetValue = if (menuExpanded) 1f else 0f,
+            targetValue = if (menuExpanded || selectionMenuExpanded) 1f else 0f,
             label = "cornerMenuBackgroundRecede",
         )
     Scaffold(
@@ -539,141 +549,23 @@ fun ExplorerScreen(
                         }) {
                             Icon(Icons.Outlined.SelectAll, contentDescription = "Alle auswählen")
                         }
-                        IconButton(onClick = {
-                            clipboardPaths = selectedPaths.toList()
-                            isMoveOperation = false
-                            selectedPaths = emptySet()
-                        }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Kopieren")
-                        }
-                        IconButton(onClick = {
-                            clipboardPaths = selectedPaths.toList()
-                            isMoveOperation = true
-                            selectedPaths = emptySet()
-                        }) {
-                            Icon(Icons.Outlined.ContentCut, contentDescription = "Ausschneiden")
-                        }
-                        if (activeLocation == LocationType.GOOGLE_DRIVE || activeLocation == LocationType.SMB) {
-                            val allSelectedCached = remember(selectedNodes, cacheVersionTick) {
-                                selectedNodes.isNotEmpty() && selectedNodes.all {
-                                    CloudCacheManager.isNodeCached(context, it)
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    val nodesToProcess = selectedNodes
-                                    if (allSelectedCached) {
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) {
-                                                CloudCacheManager.removeCachedNodes(context, nodesToProcess)
-                                            }
-                                            cacheVersionTick++
-                                            selectedPaths = emptySet()
-                                            snackbarHostState.showSnackbar("Aus dem Zwischenspeicher gelöscht.")
-                                        }
-                                    } else {
-                                        FileTransferService.enqueueCloudDownload(
-                                            context = context,
-                                            sources = nodesToProcess.map { it.path },
-                                        )
-                                        selectedPaths = emptySet()
-                                    }
-                                },
-                            ) {
-                                if (allSelectedCached) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Zwischengespeicherte Dateien löschen",
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Outlined.Download,
-                                        contentDescription = "Offline speichern",
-                                    )
-                                }
-                            }
-                        }
-                        if (selectedPaths.size == 1) {
-                            val singleNode = selectedNodes.firstOrNull()
-                            if (singleNode != null) {
-                                IconButton(onClick = { renameTargetNode = singleNode }) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = "Umbenennen")
-                                }
-                                if (!singleNode.isDirectory) {
-                                    IconButton(onClick = {
-                                        selectedPaths = emptySet()
-                                        if (singleNode.locationType == LocationType.GOOGLE_DRIVE ||
-                                            singleNode.locationType == LocationType.SMB
-                                        ) {
-                                            if (CloudCacheManager.isNodeCached(context, singleNode)) {
-                                                runCatching {
-                                                    shareLocalFile(
-                                                        context = context,
-                                                        file = CloudCacheManager.cachedFileFor(context, singleNode),
-                                                        mimeType = singleNode.mimeType,
-                                                        title = singleNode.name,
-                                                    )
-                                                }.onFailure { err ->
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(err.message ?: "Teilen fehlgeschlagen.")
-                                                    }
-                                                }
-                                            } else {
-                                                shareCloudTarget = singleNode
-                                            }
-                                        } else {
-                                            runCatching {
-                                                shareLocalFile(
-                                                    context = context,
-                                                    file = File(singleNode.path),
-                                                    mimeType = singleNode.mimeType,
-                                                    title = singleNode.name,
-                                                )
-                                            }.onFailure { err ->
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar(err.message ?: "Teilen fehlgeschlagen.")
-                                                }
-                                            }
-                                        }
-                                    }) {
-                                        Icon(
-                                            Icons.Outlined.Share,
-                                            contentDescription = "Teilen",
-                                        )
+                        IconButton(
+                            onClick = {
+                                MonolithHaptics.cornerMenuOpen(context, view)
+                                selectionMenuExpanded = !selectionMenuExpanded
+                            },
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                if (!selectionMenuExpanded && !starMenuExpanded) {
+                                    val next = coords.boundsInRoot().center - rootOrigin
+                                    if (selectionMenuAnchorCenter == Offset.Unspecified ||
+                                        (next - selectionMenuAnchorCenter).getDistanceSquared() > 0.25f
+                                    ) {
+                                        selectionMenuAnchorCenter = next
                                     }
                                 }
-                            }
-                        }
-                        if (activeLocation == LocationType.LOCAL) {
-                            val singleArchivePath = selectedPaths.singleOrNull()?.takeIf { path ->
-                                val f = File(path)
-                                f.isFile && ArchiveEngine.isSupportedArchiveFile(f)
-                            }
-                            if (singleArchivePath != null) {
-                                IconButton(onClick = {
-                                    selectedPaths = emptySet()
-                                    onOpenArchiveTool(singleArchivePath, emptyList(), ArchiveToolMode.EXTRACT)
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Unarchive,
-                                        contentDescription = "Entpacken",
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = {
-                                    val pathsToPack = selectedPaths.toList()
-                                    selectedPaths = emptySet()
-                                    onOpenArchiveTool(null, pathsToPack, ArchiveToolMode.PACK)
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.FolderZip,
-                                        contentDescription = "Packen",
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Löschen")
+                            },
+                        ) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Aktionen")
                         }
                     },
                 )
@@ -1458,6 +1350,7 @@ fun ExplorerScreen(
         },
         onSelectDownloader = onOpenDownloader,
         onSelectApps = onSelectApps,
+        onSelectSync = onSelectSync,
         onSelectAi = {
             onOpenAiChat(localPath)
         },
@@ -1581,6 +1474,170 @@ fun ExplorerScreen(
         anchorCenter = menuAnchorCenter,
         items = cornerItems,
         onDismiss = { menuExpanded = false },
+    )
+
+    val selectionMenuItems = buildList {
+        add(
+            CornerMenuItem(
+                id = "sel_copy",
+                label = "Kopieren",
+                icon = Icons.Outlined.ContentCopy,
+                onClick = {
+                    clipboardPaths = selectedPaths.toList()
+                    isMoveOperation = false
+                    selectedPaths = emptySet()
+                },
+            ),
+        )
+        add(
+            CornerMenuItem(
+                id = "sel_cut",
+                label = "Ausschneiden",
+                icon = Icons.Outlined.ContentCut,
+                onClick = {
+                    clipboardPaths = selectedPaths.toList()
+                    isMoveOperation = true
+                    selectedPaths = emptySet()
+                },
+            ),
+        )
+        if (activeLocation == LocationType.GOOGLE_DRIVE || activeLocation == LocationType.SMB) {
+            val allSelectedCached = selectedNodes.isNotEmpty() && selectedNodes.all {
+                CloudCacheManager.isNodeCached(context, it)
+            }
+            add(
+                CornerMenuItem(
+                    id = "sel_cache",
+                    label = if (allSelectedCached) "Aus Cache löschen" else "Offline speichern",
+                    icon = if (allSelectedCached) Icons.Default.Close else Icons.Outlined.Download,
+                    onClick = {
+                        val nodesToProcess = selectedNodes
+                        if (allSelectedCached) {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    CloudCacheManager.removeCachedNodes(context, nodesToProcess)
+                                }
+                                cacheVersionTick++
+                                selectedPaths = emptySet()
+                                snackbarHostState.showSnackbar("Aus dem Zwischenspeicher gelöscht.")
+                            }
+                        } else {
+                            FileTransferService.enqueueCloudDownload(
+                                context = context,
+                                sources = nodesToProcess.map { it.path },
+                            )
+                            selectedPaths = emptySet()
+                        }
+                    },
+                ),
+            )
+        }
+        if (selectedPaths.size == 1) {
+            val singleNode = selectedNodes.firstOrNull()
+            if (singleNode != null) {
+                add(
+                    CornerMenuItem(
+                        id = "sel_rename",
+                        label = "Umbenennen",
+                        icon = Icons.Outlined.Edit,
+                        onClick = { renameTargetNode = singleNode },
+                    ),
+                )
+                if (!singleNode.isDirectory) {
+                    add(
+                        CornerMenuItem(
+                            id = "sel_share",
+                            label = "Teilen",
+                            icon = Icons.Outlined.Share,
+                            onClick = {
+                                selectedPaths = emptySet()
+                                if (singleNode.locationType == LocationType.GOOGLE_DRIVE ||
+                                    singleNode.locationType == LocationType.SMB
+                                ) {
+                                    if (CloudCacheManager.isNodeCached(context, singleNode)) {
+                                        runCatching {
+                                            shareLocalFile(
+                                                context = context,
+                                                file = CloudCacheManager.cachedFileFor(context, singleNode),
+                                                mimeType = singleNode.mimeType,
+                                                title = singleNode.name,
+                                            )
+                                        }.onFailure { err ->
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(err.message ?: "Teilen fehlgeschlagen.")
+                                            }
+                                        }
+                                    } else {
+                                        shareCloudTarget = singleNode
+                                    }
+                                } else {
+                                    runCatching {
+                                        shareLocalFile(
+                                            context = context,
+                                            file = File(singleNode.path),
+                                            mimeType = singleNode.mimeType,
+                                            title = singleNode.name,
+                                        )
+                                    }.onFailure { err ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(err.message ?: "Teilen fehlgeschlagen.")
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                    )
+                }
+            }
+        }
+        if (activeLocation == LocationType.LOCAL) {
+            val singleArchivePath = selectedPaths.singleOrNull()?.takeIf { path ->
+                val f = File(path)
+                f.isFile && ArchiveEngine.isSupportedArchiveFile(f)
+            }
+            if (singleArchivePath != null) {
+                add(
+                    CornerMenuItem(
+                        id = "sel_extract",
+                        label = "Entpacken",
+                        icon = Icons.Outlined.Unarchive,
+                        onClick = {
+                            selectedPaths = emptySet()
+                            onOpenArchiveTool(singleArchivePath, emptyList(), ArchiveToolMode.EXTRACT)
+                        },
+                    ),
+                )
+            } else {
+                add(
+                    CornerMenuItem(
+                        id = "sel_pack",
+                        label = "Packen",
+                        icon = Icons.Outlined.FolderZip,
+                        onClick = {
+                            val pathsToPack = selectedPaths.toList()
+                            selectedPaths = emptySet()
+                            onOpenArchiveTool(null, pathsToPack, ArchiveToolMode.PACK)
+                        },
+                    ),
+                )
+            }
+        }
+        add(
+            CornerMenuItem(
+                id = "sel_delete",
+                label = "Löschen",
+                icon = Icons.Outlined.Delete,
+                isDestructive = true,
+                onClick = { showDeleteDialog = true },
+            ),
+        )
+    }
+
+    MonolithCornerMenuOverlay(
+        expanded = selectionMenuExpanded,
+        anchorCenter = selectionMenuAnchorCenter,
+        items = selectionMenuItems,
+        onDismiss = { selectionMenuExpanded = false },
     )
     }
 

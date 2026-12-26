@@ -172,6 +172,7 @@ fun StorageAnalysisScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -236,8 +237,10 @@ fun StorageAnalysisScreen(
 
     var starMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var selectionMenuExpanded by remember { mutableStateOf(false) }
     var starAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var menuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
+    var selectionMenuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     val activeVolumeLabel = remember(activeVolumeRoot, externalVolumes) {
@@ -416,11 +419,18 @@ fun StorageAnalysisScreen(
         }
     }
 
+    LaunchedEffect(selectedPaths.isEmpty()) {
+        if (selectedPaths.isEmpty()) {
+            selectionMenuExpanded = false
+        }
+    }
+
     BackHandler(enabled = true) {
         when {
-            starMenuExpanded || menuExpanded -> {
+            starMenuExpanded || menuExpanded || selectionMenuExpanded -> {
                 starMenuExpanded = false
                 menuExpanded = false
+                selectionMenuExpanded = false
             }
             selectedPaths.isNotEmpty() -> {
                 selectedPaths = emptySet()
@@ -439,7 +449,7 @@ fun StorageAnalysisScreen(
         label = "storageStarMenuRecede",
     )
     val cornerMenuRecedeState = animateFloatAsState(
-        targetValue = if (menuExpanded) 1f else 0f,
+        targetValue = if (menuExpanded || selectionMenuExpanded) 1f else 0f,
         label = "storageCornerMenuRecede",
     )
 
@@ -498,39 +508,18 @@ fun StorageAnalysisScreen(
                             ) {
                                 Icon(Icons.Outlined.SelectAll, contentDescription = "Alle auswählen")
                             }
-                            if (selectedPaths.size == 1) {
-                                val singlePath = selectedPaths.first()
-                                if (scanResult?.folderByPath?.containsKey(singlePath) == true) {
-                                    IconButton(
-                                        onClick = {
-                                            selectedPaths = emptySet()
-                                            onOpenFolderInExplorer(singlePath)
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FolderOpen,
-                                            contentDescription = "Im Explorer öffnen",
-                                        )
-                                    }
-                                }
-                            }
                             IconButton(
                                 onClick = {
-                                    val pathsToPack = selectedPaths.toList()
-                                    selectedPaths = emptySet()
-                                    onNavigateToArchives(pathsToPack)
+                                    MonolithHaptics.cornerMenuOpen(context, view)
+                                    selectionMenuExpanded = !selectionMenuExpanded
+                                },
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    if (!selectionMenuExpanded && !starMenuExpanded) {
+                                        selectionMenuAnchorCenter = coords.boundsInRoot().center - rootOrigin
+                                    }
                                 },
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FolderZip,
-                                    contentDescription = "Packen",
-                                )
-                            }
-                            IconButton(onClick = { showDeleteConfirm = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "Löschen",
-                                )
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Aktionen")
                             }
                         },
                     )
@@ -787,6 +776,7 @@ fun StorageAnalysisScreen(
             onSelectStorage = { starMenuExpanded = false },
             onSelectDownloader = onNavigateToDownloader,
             onSelectApps = onSelectApps,
+            onSelectSync = onSelectSync,
             onSelectAi = onNavigateToAi,
             onDismiss = { starMenuExpanded = false },
         )
@@ -829,6 +819,53 @@ fun StorageAnalysisScreen(
                 ),
             ),
             onDismiss = { menuExpanded = false },
+        )
+
+        val storageSelectionItems = buildList {
+            if (selectedPaths.size == 1) {
+                val singlePath = selectedPaths.first()
+                if (scanResult?.folderByPath?.containsKey(singlePath) == true) {
+                    add(
+                        CornerMenuItem(
+                            id = "storage_sel_open_explorer",
+                            label = "Im Explorer öffnen",
+                            icon = Icons.Outlined.FolderOpen,
+                            onClick = {
+                                selectedPaths = emptySet()
+                                onOpenFolderInExplorer(singlePath)
+                            },
+                        ),
+                    )
+                }
+            }
+            add(
+                CornerMenuItem(
+                    id = "storage_sel_pack",
+                    label = "Packen",
+                    icon = Icons.Outlined.FolderZip,
+                    onClick = {
+                        val pathsToPack = selectedPaths.toList()
+                        selectedPaths = emptySet()
+                        onNavigateToArchives(pathsToPack)
+                    },
+                ),
+            )
+            add(
+                CornerMenuItem(
+                    id = "storage_sel_delete",
+                    label = "Löschen",
+                    icon = Icons.Outlined.Delete,
+                    isDestructive = true,
+                    onClick = { showDeleteConfirm = true },
+                ),
+            )
+        }
+
+        MonolithCornerMenuOverlay(
+            expanded = selectionMenuExpanded,
+            anchorCenter = selectionMenuAnchorCenter,
+            items = storageSelectionItems,
+            onDismiss = { selectionMenuExpanded = false },
         )
     }
 

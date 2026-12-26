@@ -121,6 +121,7 @@ fun ArchiveToolScreen(
     onOpenPreviewFile: (File) -> Unit = {},
     modifier: Modifier = Modifier,
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -162,8 +163,10 @@ fun ArchiveToolScreen(
 
     var starMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var selectionMenuExpanded by remember { mutableStateOf(false) }
     var starAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var menuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
+    var selectionMenuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     // Dialog states
@@ -522,12 +525,19 @@ fun ArchiveToolScreen(
         }
     }
 
-    BackHandler(enabled = starMenuExpanded || menuExpanded) {
-        starMenuExpanded = false
-        menuExpanded = false
+    LaunchedEffect(state.selectedEntryPaths.isEmpty()) {
+        if (state.selectedEntryPaths.isEmpty()) {
+            selectionMenuExpanded = false
+        }
     }
 
-    BackHandler(enabled = !starMenuExpanded && !menuExpanded) {
+    BackHandler(enabled = starMenuExpanded || menuExpanded || selectionMenuExpanded) {
+        starMenuExpanded = false
+        menuExpanded = false
+        selectionMenuExpanded = false
+    }
+
+    BackHandler(enabled = !starMenuExpanded && !menuExpanded && !selectionMenuExpanded) {
         when {
             state.activeMode == ArchiveToolMode.EXTRACT && state.selectedEntryPaths.isNotEmpty() -> {
                 state.selectedEntryPaths = emptySet()
@@ -555,7 +565,7 @@ fun ArchiveToolScreen(
             label = "archiveStarMenuRecede",
         )
         val cornerMenuRecedeState = animateFloatAsState(
-            targetValue = if (menuExpanded) 1f else 0f,
+            targetValue = if (menuExpanded || selectionMenuExpanded) 1f else 0f,
             label = "archiveCornerMenuRecede",
         )
 
@@ -605,18 +615,19 @@ fun ArchiveToolScreen(
                             ) {
                                 Icon(Icons.Outlined.SelectAll, contentDescription = "Alle auswählen")
                             }
-                            if (isModifiable && state.selectedEntryPaths.size == 1) {
-                                val targetPath = state.selectedEntryPaths.first()
-                                val targetItem = summary.entries.firstOrNull { it.path == targetPath }
-                                if (targetItem != null) {
-                                    IconButton(onClick = { renameEntryTarget = targetItem }) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "Umbenennen")
-                                    }
-                                }
-                            }
                             if (isModifiable) {
-                                IconButton(onClick = { deleteEntriesConfirm = state.selectedEntryPaths }) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = "Aus Archiv löschen")
+                                IconButton(
+                                    onClick = {
+                                        MonolithHaptics.cornerMenuOpen(context, view)
+                                        selectionMenuExpanded = !selectionMenuExpanded
+                                    },
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        if (!selectionMenuExpanded && !starMenuExpanded) {
+                                            selectionMenuAnchorCenter = coords.boundsInRoot().center - rootOrigin
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Aktionen")
                                 }
                             }
                         },
@@ -963,6 +974,7 @@ fun ArchiveToolScreen(
             onSelectStorage = onNavigateToStorage,
             onSelectDownloader = onNavigateToDownloader,
             onSelectApps = onSelectApps,
+            onSelectSync = onSelectSync,
             onSelectAi = onNavigateToAi,
             onDismiss = { starMenuExpanded = false },
         )
@@ -1044,6 +1056,47 @@ fun ArchiveToolScreen(
             anchorCenter = menuAnchorCenter,
             items = menuItems,
             onDismiss = { menuExpanded = false },
+        )
+
+        val openedArchiveSummary = state.openedSummary
+        val archiveModifiable = openedArchiveSummary != null &&
+            !openedArchiveSummary.group.isMultiVolume &&
+            openedArchiveSummary.group.format.canCreate
+        val archiveSelectionItems = if (archiveModifiable) {
+            buildList {
+                if (state.selectedEntryPaths.size == 1) {
+                    val targetPath = state.selectedEntryPaths.first()
+                    val targetItem = openedArchiveSummary!!.entries.firstOrNull { it.path == targetPath }
+                    if (targetItem != null) {
+                        add(
+                            CornerMenuItem(
+                                id = "arch_sel_rename",
+                                label = "Umbenennen",
+                                icon = Icons.Outlined.Edit,
+                                onClick = { renameEntryTarget = targetItem },
+                            ),
+                        )
+                    }
+                }
+                add(
+                    CornerMenuItem(
+                        id = "arch_sel_delete",
+                        label = "Aus Archiv löschen",
+                        icon = Icons.Outlined.Delete,
+                        isDestructive = true,
+                        onClick = { deleteEntriesConfirm = state.selectedEntryPaths },
+                    ),
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        MonolithCornerMenuOverlay(
+            expanded = selectionMenuExpanded,
+            anchorCenter = selectionMenuAnchorCenter,
+            items = archiveSelectionItems,
+            onDismiss = { selectionMenuExpanded = false },
         )
     }
 

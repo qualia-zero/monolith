@@ -323,6 +323,8 @@ data class CornerMenuItem(
     val id: String,
     val label: String,
     val subtitle: String? = null,
+    val icon: ImageVector? = null,
+    val isDestructive: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -439,36 +441,63 @@ fun MonolithCornerMenuOverlay(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items.forEach { item ->
+                    val contentColor = if (item.isDestructive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = CutCornerShape(8.dp),
                         color = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = contentColor,
                         onClick = {
                             onDismiss()
                             item.onClick()
                         },
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (!item.subtitle.isNullOrBlank()) {
+                            if (item.icon != null) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = if (item.isDestructive) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                            ) {
                                 Text(
-                                    text = item.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
+                                    text = item.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (!item.subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (item.isDestructive) {
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }

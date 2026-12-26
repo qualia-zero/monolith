@@ -6,6 +6,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -21,12 +22,13 @@ enum class MonolithToolDestination {
     STORAGE,
     DOWNLOADER,
     APPS,
+    SYNC,
     AI,
 }
 
 /**
- * Shared 6-item Monolith Menu overlay used across all top-level screens
- * (`Dateien`, `Archivmanager`, `Speicherplatz`, `Downloader`, `App-Verwaltung`, `Monolith`).
+ * Shared 7-item Monolith Menu overlay used across all top-level screens
+ * (`Dateien`, `Archivmanager`, `Speicherplatz`, `Downloader`, `App-Verwaltung`, `Synchronisation`, `Monolith`).
  */
 @Composable
 fun MonolithToolStarMenu(
@@ -41,6 +43,7 @@ fun MonolithToolStarMenu(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
     anchorIcon: ImageVector = Icons.Outlined.ViewInAr,
     onAnchorClick: (() -> Unit)? = null,
 ) {
@@ -52,6 +55,7 @@ fun MonolithToolStarMenu(
         onSelectStorage,
         onSelectDownloader,
         onSelectApps,
+        onSelectSync,
         onSelectAi,
     ) {
         listOf(
@@ -98,6 +102,15 @@ fun MonolithToolStarMenu(
                 isSelected = activeDestination == MonolithToolDestination.APPS,
                 onClick = {
                     if (activeDestination == MonolithToolDestination.APPS) onDismiss() else onSelectApps()
+                },
+            ),
+            StarMenuItem(
+                id = "sync",
+                label = "Synchronisation",
+                icon = Icons.Outlined.Sync,
+                isSelected = activeDestination == MonolithToolDestination.SYNC,
+                onClick = {
+                    if (activeDestination == MonolithToolDestination.SYNC) onDismiss() else onSelectSync()
                 },
             ),
             StarMenuItem(

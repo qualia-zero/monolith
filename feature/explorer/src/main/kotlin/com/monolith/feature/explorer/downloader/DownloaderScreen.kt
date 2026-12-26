@@ -134,6 +134,7 @@ fun DownloaderScreen(
     incomingSharedUrlNonce: Long = 0L,
     incomingSharedUrlText: String = "",
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -520,6 +521,7 @@ fun DownloaderScreen(
             onSelectStorage = onNavigateToStorage,
             onSelectDownloader = { starMenuExpanded = false },
             onSelectApps = onSelectApps,
+            onSelectSync = onSelectSync,
             onSelectAi = onNavigateToAi,
             onDismiss = { starMenuExpanded = false },
         )

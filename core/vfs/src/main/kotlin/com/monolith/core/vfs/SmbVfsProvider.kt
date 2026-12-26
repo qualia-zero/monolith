@@ -434,6 +434,7 @@ class SmbVfsProvider(
         localFile: File,
         targetFolderPath: String,
         onProgress: ((VfsTransferUpdate) -> Unit)? = null,
+        overwrite: Boolean = false,
     ): Result<Unit> =
         runIoResult {
             if (!localFile.exists() || !localFile.isFile) {
@@ -447,14 +448,26 @@ class SmbVfsProvider(
             val expectedSize = localFile.length()
 
             withSmbAuthRetry(config) { ctx ->
-                val destUrl = resolveUniqueSmbTargetUrl(
-                    ctx = ctx,
-                    config = config,
-                    share = share,
-                    parentRel = parsed.relativePath,
-                    name = localFile.name,
-                    isDirectory = false,
-                )
+                val destUrl = if (overwrite) {
+                    SmbPathParser.encodeSmbUrl(
+                        host = config.host,
+                        port = config.port,
+                        share = share,
+                        relativePath = listOf(parsed.relativePath.trim('/'), localFile.name)
+                            .filter { it.isNotEmpty() }
+                            .joinToString("/"),
+                        isDirectory = false,
+                    )
+                } else {
+                    resolveUniqueSmbTargetUrl(
+                        ctx = ctx,
+                        config = config,
+                        share = share,
+                        parentRel = parsed.relativePath,
+                        name = localFile.name,
+                        isDirectory = false,
+                    )
+                }
                 val destFile = SmbFile(destUrl, ctx)
                 var bytesSent = 0L
                 FileInputStream(localFile).use { input ->

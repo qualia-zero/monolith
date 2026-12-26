@@ -151,6 +151,7 @@ fun AiChatScreen(
     onOpenStorage: () -> Unit = {},
     onOpenDownloader: () -> Unit = {},
     onSelectApps: () -> Unit = {},
+    onSelectSync: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenImage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -980,6 +981,10 @@ fun AiChatScreen(
             onSelectApps = {
                 activeJob?.cancel()
                 onSelectApps()
+            },
+            onSelectSync = {
+                activeJob?.cancel()
+                onSelectSync()
             },
             onSelectAi = {
                 starMenuExpanded = false

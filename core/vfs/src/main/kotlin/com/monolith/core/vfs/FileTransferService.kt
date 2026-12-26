@@ -211,6 +211,7 @@ class FileTransferService : Service() {
         val isInitiallyQueued = taskJobs.size >= MAX_CONCURRENT_JOBS
         val runningTitle = when (operation) {
             TransferOperation.COMPRESS -> "Archiv packen…"
+            TransferOperation.SYNC -> "Ordner synchronisieren…"
             else -> "Archiv entpacken…"
         }
         updateTaskProgress(
@@ -302,10 +303,10 @@ class FileTransferService : Service() {
                                     isFinished = true,
                                 ),
                             )
-                            val doneTitle = if (operation == TransferOperation.COMPRESS) {
-                                "Packen abgeschlossen."
-                            } else {
-                                "Entpacken abgeschlossen."
+                            val doneTitle = when (operation) {
+                                TransferOperation.COMPRESS -> "Packen abgeschlossen."
+                                TransferOperation.SYNC -> "Synchronisation abgeschlossen."
+                                else -> "Entpacken abgeschlossen."
                             }
                             notificationManager.notify(
                                 resultNotificationId(taskId),
@@ -328,10 +329,10 @@ class FileTransferService : Service() {
                                     errorMessage = msg,
                                 ),
                             )
-                            val failTitle = if (operation == TransferOperation.COMPRESS) {
-                                "Packen fehlgeschlagen."
-                            } else {
-                                "Entpacken fehlgeschlagen."
+                            val failTitle = when (operation) {
+                                TransferOperation.COMPRESS -> "Packen fehlgeschlagen."
+                                TransferOperation.SYNC -> "Synchronisation fehlgeschlagen."
+                                else -> "Entpacken fehlgeschlagen."
                             }
                             notificationManager.notify(
                                 resultNotificationId(taskId),
@@ -1097,6 +1098,24 @@ class FileTransferService : Service() {
             }
             ContextCompat.startForegroundService(context.applicationContext, intent)
             return taskId
+        }
+
+        fun enqueueSyncTask(
+            context: Context,
+            rule: com.monolith.core.model.SyncRule,
+        ): Long {
+            val appCtx = context.applicationContext
+            return enqueueArchiveTask(
+                context = appCtx,
+                operation = TransferOperation.SYNC,
+                initialItem = rule.name,
+                totalBytes = 1L,
+            ) { updateProgress ->
+                val engine = SyncEngine(appCtx)
+                engine.runSync(rule) { currentItem, processed, total ->
+                    updateProgress(currentItem, processed, total)
+                }.map { it.toDisplaySummary() }
+            }
         }
 
         fun cancel(context: Context, taskId: Long? = null) {

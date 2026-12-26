@@ -35,8 +35,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +48,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.monolith.core.common.AiSettingsStore
 import com.monolith.core.common.AppSettingsStore
+import com.monolith.core.common.AppUpdateCheckResult
+import com.monolith.core.common.AppUpdateManager
+import com.monolith.core.common.AppUpdateRelease
 import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.FolderHiddenPrefsStore
@@ -61,7 +68,11 @@ import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.vfs.GoogleDriveAuthManager
 import com.monolith.core.vfs.SmbConnectionStore
+import com.monolith.core.vfs.SyncRuleStore
+import com.monolith.core.vfs.SyncScheduler
 import com.monolith.feature.explorer.downloader.DownloaderSettingsStore
+import com.monolith.feature.explorer.update.UpdateAvailableDialog
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -486,6 +497,9 @@ fun SettingsScreen(
                         PlaybackHistoryStore.clearAll()
                         FolderHiddenPrefsStore.clearAll(context)
                         SmbConnectionStore.clearAll(context)
+                        SyncRuleStore.init(context)
+                        SyncScheduler.cancelAll(context, SyncRuleStore.rules.value)
+                        SyncRuleStore.clearAll(context)
                         GoogleDriveAuthManager.clearAllLocalAccounts(context)
                         DownloaderSettingsStore.init(context)
                         DownloaderSettingsStore.resetToDefaults()
@@ -612,7 +626,12 @@ fun SettingsScreen(
             } else {
                 0L
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val scope = rememberCoroutineScope()
+            var isCheckingUpdate by remember { mutableStateOf(false) }
+            var updateStatusMessage by remember { mutableStateOf<String?>(null) }
+            var availableUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Über Monolith",
                     style = MaterialTheme.typography.labelLarge,
@@ -626,6 +645,74 @@ fun SettingsScreen(
                     text = context.packageName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HapticToggleRow(
+                    title = "Automatisch nach Updates suchen",
+                    subtitle = "Prüft beim Start einmal täglich auf neue Releases.",
+                    checked = appSettings.autoCheckUpdates,
+                    onCheckedChange = { enabled ->
+                        AppSettingsStore.update { it.copy(autoCheckUpdates = enabled) }
+                    },
+                )
+                if (appSettings.lastUpdateCheckMs > 0L) {
+                    val formatted = remember(appSettings.lastUpdateCheckMs) {
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.GERMAN)
+                            .format(Date(appSettings.lastUpdateCheckMs))
+                    }
+                    Text(
+                        text = "Zuletzt geprüft: $formatted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!updateStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = updateStatusMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!isCheckingUpdate) {
+                            isCheckingUpdate = true
+                            updateStatusMessage = null
+                            scope.launch {
+                                val result = AppUpdateManager.checkForUpdate(context, versionName)
+                                isCheckingUpdate = false
+                                AppSettingsStore.update {
+                                    it.copy(lastUpdateCheckMs = System.currentTimeMillis())
+                                }
+                                when (result) {
+                                    is AppUpdateCheckResult.UpdateAvailable -> {
+                                        availableUpdate = result.release
+                                    }
+                                    is AppUpdateCheckResult.UpToDate -> {
+                                        updateStatusMessage = "Monolith ist aktuell."
+                                    }
+                                    is AppUpdateCheckResult.Failed -> {
+                                        updateStatusMessage = result.message
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isCheckingUpdate,
+                    shape = LocalMonolithButtonShape.current,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (isCheckingUpdate) "Suche nach Updates…" else "Nach Updates suchen")
+                }
+            }
+
+            availableUpdate?.let { release ->
+                UpdateAvailableDialog(
+                    release = release,
+                    currentVersion = versionName,
+                    onDismiss = { availableUpdate = null },
+                    onSkipVersion = { version ->
+                        AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
+                    },
                 )
             }
         }
