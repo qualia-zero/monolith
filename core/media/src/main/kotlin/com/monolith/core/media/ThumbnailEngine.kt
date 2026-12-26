@@ -42,6 +42,7 @@ object ThumbnailEngine {
     const val ART_SIZE_SMALL = 192
     const val LIST_THUMB_DEFAULT_PX = 384
 
+    private const val LIST_CACHE_SCHEMA = "v2"
     private const val LIST_CACHE_MAX_BYTES = 48 * 1024 * 1024 // 48 MiB
     private const val FALLBACK_GENERATE_TIMEOUT_MS = 30_000L
     private const val DRIVE_FILES_URL_PREFIX = "https://www.googleapis.com/drive/v3/files/"
@@ -269,7 +270,8 @@ object ThumbnailEngine {
 
     private fun upgradeDriveThumbnailUrl(url: String, targetPx: Int): String {
         if (!url.contains("googleusercontent.com") && !url.contains("googleapis.com")) return url
-        val requested = targetPx.coerceAtLeast(256)
+        // Google's =sNNN limits the longer edge; multiply so even 16:9 / 2:1 images keep targetPx on the shorter edge after square cropping.
+        val requested = (targetPx * 2).coerceAtLeast(512)
         return url.replace(Regex("""=s\d+(?=$|[-?&])"""), "=s$requested")
     }
 
@@ -363,7 +365,7 @@ object ThumbnailEngine {
     }
 
     private fun listCacheKey(path: String, lastModifiedMs: Long, targetPx: Int): String =
-        "$path:$lastModifiedMs:$targetPx"
+        "$path:$lastModifiedMs:$targetPx:$LIST_CACHE_SCHEMA"
 
     /**
      * Samples a 3x3 interior grid (25%, 50%, 75% width/height) to reject near-black frames.
@@ -667,7 +669,8 @@ object ThumbnailEngine {
     ): Bitmap? {
         val candidateTimesUs = longArrayOf(30_000_000L)
         var fallbackFrame: Bitmap? = null
-        val scaledBound = targetPx?.let { (it * 4) / 3 }?.coerceAtLeast(256)
+        // getScaledFrameAtTime treats dstWidth/dstHeight as a bounding box; use 2x so 16:9 videos keep targetPx on the shorter edge.
+        val scaledBound = targetPx?.let { it * 2 }?.coerceAtLeast(512)
 
         for (timeUs in candidateTimesUs) {
             val frame = if (scaledBound != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
