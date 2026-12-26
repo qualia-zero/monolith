@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,15 +35,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monolith.core.common.AppUpdateManager
 import com.monolith.core.common.AppUpdateRelease
+import com.monolith.core.common.DownloadedUpdateApk
 import com.monolith.core.common.UpdateDownloadProgress
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.feature.explorer.ai.MarkdownText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.Locale
 
 @Composable
@@ -57,28 +61,49 @@ fun UpdateAvailableDialog(
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<UpdateDownloadProgress?>(null) }
-    var downloadedFile by remember { mutableStateOf<File?>(null) }
+    var downloadedApk by remember(release.versionName) {
+        mutableStateOf(AppUpdateManager.findExistingDownloadedApk(context, release))
+    }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var needsInstallPermission by remember { mutableStateOf(false) }
+    var installBlocked by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission) {
+                if (AppUpdateManager.canInstallPackages(context)) {
+                    needsInstallPermission = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val hasApk = release.apkAsset != null
 
-    fun triggerInstall(apkFile: File) {
+    fun triggerInstall(apk: DownloadedUpdateApk, openSettingsIfMissing: Boolean = true) {
         if (!AppUpdateManager.canInstallPackages(context)) {
             needsInstallPermission = true
-            AppUpdateManager.openInstallPermissionSettings(context)
+            installBlocked = false
+            if (openSettingsIfMissing) {
+                runCatching { AppUpdateManager.openInstallPermissionSettings(context) }
+            }
             return
         }
         needsInstallPermission = false
-        AppUpdateManager.installApk(context, apkFile)
-            .onFailure { err ->
-                errorMessage = err.message ?: "Die Installation konnte nicht gestartet werden."
+        installBlocked = false
+        AppUpdateManager.installApk(context, apk)
+            .onFailure {
+                installBlocked = true
             }
     }
 
     fun startDownload() {
         errorMessage = null
         needsInstallPermission = false
+        installBlocked = false
         isDownloading = true
         progress = UpdateDownloadProgress(0L, release.apkAsset?.sizeBytes ?: 0L)
         downloadJob = scope.launch {
@@ -89,9 +114,9 @@ fun UpdateAvailableDialog(
                     onProgress = { progress = it },
                 )
                 isDownloading = false
-                result.onSuccess { file ->
-                    downloadedFile = file
-                    triggerInstall(file)
+                result.onSuccess { apk ->
+                    downloadedApk = apk
+                    triggerInstall(apk, openSettingsIfMissing = false)
                 }.onFailure { err ->
                     errorMessage = err.message ?: "Der Download ist fehlgeschlagen."
                 }
@@ -117,14 +142,15 @@ fun UpdateAvailableDialog(
         },
         confirmLabel = when {
             isDownloading -> "Lädt…"
-            downloadedFile != null -> "Installieren"
+            downloadedApk != null && needsInstallPermission -> "Einstellungen öffnen"
+            downloadedApk != null -> "Installieren"
             hasApk -> "Herunterladen & installieren"
             else -> "Schließen"
         },
         confirmEnabled = !isDownloading,
         onConfirmClick = {
             when {
-                downloadedFile != null -> triggerInstall(downloadedFile!!)
+                downloadedApk != null -> triggerInstall(downloadedApk!!, openSettingsIfMissing = true)
                 hasApk -> startDownload()
                 else -> onDismiss()
             }
@@ -180,12 +206,13 @@ fun UpdateAvailableDialog(
                 val p = progress
                 if (p != null && p.totalBytes > 0L) {
                     val fraction = (p.bytesDownloaded.toFloat() / p.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    val percent = (fraction * 100f).toInt()
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = "${formatUpdateBytes(p.bytesDownloaded)} / ${formatUpdateBytes(p.totalBytes)}",
+                        text = "$percent % · ${formatUpdateBytes(p.bytesDownloaded)} / ${formatUpdateBytes(p.totalBytes)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -199,9 +226,29 @@ fun UpdateAvailableDialog(
                 }
             }
 
+            if (downloadedApk != null && !isDownloading && !needsInstallPermission && !installBlocked) {
+                Text(
+                    text = if (downloadedApk!!.inDownloads) {
+                        "Die APK liegt im Ordner „Downloads“ und wird nach erfolgreicher Installation automatisch gelöscht."
+                    } else {
+                        "Die APK wurde heruntergeladen und ist bereit zur Installation."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             if (needsInstallPermission) {
                 Text(
-                    text = "Bitte erlaube Monolith in den Systemeinstellungen das Installieren unbekannter Apps und tippe anschließend erneut auf „Installieren“.",
+                    text = "Die APK wurde im Ordner „Downloads“ gespeichert. Bitte erlaube Monolith das Installieren unbekannter Apps. Falls der Erweiterte Schutz von Android aktiv ist, bleibt die Datei in „Downloads“ und wird nach einer erfolgreichen Installation automatisch gelöscht.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (installBlocked) {
+                Text(
+                    text = "Die automatische Installation wurde blockiert. Die APK bleibt im Ordner „Downloads“ gespeichert und wird nach einer manuellen Installation automatisch gelöscht.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )

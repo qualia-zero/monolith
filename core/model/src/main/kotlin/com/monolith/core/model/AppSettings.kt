@@ -25,6 +25,8 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
     val ignoredUpdateVersion: String = "",
+    val pendingUpdateApkPath: String = "",
+    val pendingUpdateVersion: String = "",
 )
 
 data class DefaultAppAssociation(

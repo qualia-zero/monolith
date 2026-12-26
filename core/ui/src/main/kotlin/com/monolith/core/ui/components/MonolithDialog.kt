@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,9 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -40,6 +42,7 @@ import com.monolith.core.ui.theme.LocalMonolithButtonShape
  * Unified Monolith dialog with theme-matched cut-corner frame, subtle border,
  * and consistent bottom button alignment (dismiss left, confirm right).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonolithDialog(
     onDismissRequest: () -> Unit,
@@ -102,10 +105,10 @@ fun MonolithDialog(
                 )
 
                 if (dismissLabel != null || confirmLabel != null) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (dismissLabel != null && onDismissClick != null) {
                             TextButton(
@@ -115,9 +118,8 @@ fun MonolithDialog(
                             ) {
                                 Text(
                                     text = dismissLabel,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }
@@ -137,9 +139,8 @@ fun MonolithDialog(
                             ) {
                                 Text(
                                     text = confirmLabel,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
                         }

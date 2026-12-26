@@ -29,6 +29,8 @@ object AppSettingsStore {
     private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
     private const val KEY_IGNORED_UPDATE_VERSION = "ignored_update_version"
+    private const val KEY_PENDING_UPDATE_APK_PATH = "pending_update_apk_path"
+    private const val KEY_PENDING_UPDATE_VERSION = "pending_update_version"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -85,6 +87,8 @@ object AppSettingsStore {
             autoCheckUpdates = sp.getBoolean(KEY_AUTO_CHECK_UPDATES, defaults.autoCheckUpdates),
             lastUpdateCheckMs = sp.getLong(KEY_LAST_UPDATE_CHECK_MS, defaults.lastUpdateCheckMs),
             ignoredUpdateVersion = sp.getString(KEY_IGNORED_UPDATE_VERSION, defaults.ignoredUpdateVersion).orEmpty(),
+            pendingUpdateApkPath = sp.getString(KEY_PENDING_UPDATE_APK_PATH, defaults.pendingUpdateApkPath).orEmpty(),
+            pendingUpdateVersion = sp.getString(KEY_PENDING_UPDATE_VERSION, defaults.pendingUpdateVersion).orEmpty(),
         )
     }
 
@@ -106,6 +110,8 @@ object AppSettingsStore {
             ?.putBoolean(KEY_AUTO_CHECK_UPDATES, value.autoCheckUpdates)
             ?.putLong(KEY_LAST_UPDATE_CHECK_MS, value.lastUpdateCheckMs)
             ?.putString(KEY_IGNORED_UPDATE_VERSION, value.ignoredUpdateVersion)
+            ?.putString(KEY_PENDING_UPDATE_APK_PATH, value.pendingUpdateApkPath)
+            ?.putString(KEY_PENDING_UPDATE_VERSION, value.pendingUpdateVersion)
             ?.apply()
     }
 }

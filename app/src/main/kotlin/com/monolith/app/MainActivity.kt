@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
         AppSettingsStore.init(applicationContext)
         AiSettingsStore.init(applicationContext)
         DefaultAppsStore.init(applicationContext)
+        AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
         MpvEngine.bearerTokenProvider = { _ ->
             runBlocking { GoogleDriveAuthManager.getAccessToken(applicationContext) }
         }
@@ -174,6 +175,22 @@ class MainActivity : ComponentActivity() {
                     highestSeenTaskId = latestCreatedTaskId
                     focusedTransferTaskId = latestCreatedTaskId
                     showTransferOverlay = true
+                }
+            }
+
+            LaunchedEffect(showTransferOverlay, focusedTransferTaskId, transferTasks) {
+                if (!showTransferOverlay) return@LaunchedEffect
+                val activeProgress = focusedTransferTaskId?.let { transferTasks[it] }
+                    ?: return@LaunchedEffect
+                if (activeProgress.isFinished && activeProgress.errorMessage == null && !activeProgress.isCancelled) {
+                    val nextUnfinished = transferTasks.values
+                        .filter { !it.isFinished && it.taskId != activeProgress.taskId }
+                        .minByOrNull { it.taskId }
+                    if (nextUnfinished != null) {
+                        focusedTransferTaskId = nextUnfinished.taskId
+                    } else {
+                        showTransferOverlay = false
+                    }
                 }
             }
 
@@ -984,7 +1001,7 @@ class MainActivity : ComponentActivity() {
                             currentVersion = currentVersionName,
                             onDismiss = { showUpdateDialog = false },
                         )
-                    } else {
+                    } else if (activeDestination == MainDestination.EXPLORER) {
                         UpdateAvailableBanner(
                             release = release,
                             onOpenDetails = { showUpdateDialog = true },
@@ -995,8 +1012,11 @@ class MainActivity : ComponentActivity() {
 
                 if (showTransferOverlay) {
                     val activeProgress = focusedTransferTaskId?.let { transferTasks[it] }
-                        ?: transferProgress
-                        ?: transferTasks.values.lastOrNull()
+                        ?: if (focusedTransferTaskId == null) {
+                            transferProgress ?: transferTasks.values.lastOrNull()
+                        } else {
+                            null
+                        }
                     activeProgress?.let { progress ->
                         val activeTasks = transferTasks.values
                             .filter { !it.isFinished || it.taskId == progress.taskId }
@@ -1052,6 +1072,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermission()
+        AppUpdateManager.cleanupInstalledUpdateApk(applicationContext)
     }
 
     private fun refreshPermission() {
