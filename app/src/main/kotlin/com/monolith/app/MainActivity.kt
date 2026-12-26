@@ -158,7 +158,31 @@ class MainActivity : ComponentActivity() {
             var showTransferOverlay by remember { mutableStateOf(false) }
             var availableAppUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
             var showUpdateDialog by remember { mutableStateOf(false) }
+            var updateInitialNeedsPermission by remember { mutableStateOf(false) }
+            var updateInitialInstallBlocked by remember { mutableStateOf(false) }
+            val updateDownloadCompletion by AppUpdateManager.latestDownloadCompletion.collectAsState()
             val currentVersionName = remember { AppUpdateManager.getCurrentVersionName(applicationContext) }
+
+            LaunchedEffect(updateDownloadCompletion) {
+                val completion = updateDownloadCompletion ?: return@LaunchedEffect
+                AppUpdateManager.clearDownloadCompletion()
+                completion.result.onSuccess { apk ->
+                    if (!AppUpdateManager.canInstallPackages(applicationContext)) {
+                        availableAppUpdate = completion.release
+                        updateInitialNeedsPermission = true
+                        updateInitialInstallBlocked = false
+                        showUpdateDialog = true
+                    } else {
+                        val installRes = AppUpdateManager.installApk(applicationContext, apk)
+                        if (installRes.isFailure) {
+                            availableAppUpdate = completion.release
+                            updateInitialNeedsPermission = false
+                            updateInitialInstallBlocked = true
+                            showUpdateDialog = true
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(Unit) {
                 val settingsNow = AppSettingsStore.settings.value
@@ -999,12 +1023,22 @@ class MainActivity : ComponentActivity() {
                         UpdateAvailableDialog(
                             release = release,
                             currentVersion = currentVersionName,
-                            onDismiss = { showUpdateDialog = false },
+                            initialNeedsInstallPermission = updateInitialNeedsPermission,
+                            initialInstallBlocked = updateInitialInstallBlocked,
+                            onDismiss = {
+                                showUpdateDialog = false
+                                updateInitialNeedsPermission = false
+                                updateInitialInstallBlocked = false
+                            },
                         )
                     } else if (activeDestination == MainDestination.EXPLORER) {
                         UpdateAvailableBanner(
                             release = release,
-                            onOpenDetails = { showUpdateDialog = true },
+                            onOpenDetails = {
+                                updateInitialNeedsPermission = false
+                                updateInitialInstallBlocked = false
+                                showUpdateDialog = true
+                            },
                             onDismiss = { availableAppUpdate = null },
                         )
                     }

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,7 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -42,7 +39,6 @@ import com.monolith.core.ui.theme.LocalMonolithButtonShape
  * Unified Monolith dialog with theme-matched cut-corner frame, subtle border,
  * and consistent bottom button alignment (dismiss left, confirm right).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonolithDialog(
     onDismissRequest: () -> Unit,
@@ -105,40 +101,43 @@ fun MonolithDialog(
                 )
 
                 if (dismissLabel != null || confirmLabel != null) {
-                    FlowRow(
+                    val buttonBorderColor = MaterialTheme.colorScheme.outline
+                    val disabledBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (dismissLabel != null && onDismissClick != null) {
-                            TextButton(
-                                onClick = onDismissClick,
-                                enabled = dismissEnabled,
+                        if (confirmLabel != null && onConfirmClick != null) {
+                            OutlinedButton(
+                                onClick = onConfirmClick,
+                                enabled = confirmEnabled,
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = LocalMonolithButtonShape.current,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (confirmEnabled) buttonBorderColor else disabledBorderColor,
+                                ),
                             ) {
                                 Text(
-                                    text = dismissLabel,
+                                    text = confirmLabel,
                                     maxLines = 2,
                                     textAlign = TextAlign.Center,
                                 )
                             }
                         }
-                        if (confirmLabel != null && onConfirmClick != null) {
+                        if (dismissLabel != null && onDismissClick != null) {
                             OutlinedButton(
-                                onClick = onConfirmClick,
-                                enabled = confirmEnabled,
+                                onClick = onDismissClick,
+                                enabled = dismissEnabled,
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = LocalMonolithButtonShape.current,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (confirmEnabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
+                                    if (dismissEnabled) buttonBorderColor else disabledBorderColor,
                                 ),
                             ) {
                                 Text(
-                                    text = confirmLabel,
+                                    text = dismissLabel,
                                     maxLines = 2,
                                     textAlign = TextAlign.Center,
                                 )

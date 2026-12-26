@@ -11,6 +11,9 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -57,6 +60,12 @@ data class DownloadedUpdateApk(
         get() = contentUri?.toString() ?: file?.absolutePath.orEmpty()
 }
 
+data class UpdateDownloadCompletion(
+    val release: AppUpdateRelease,
+    val result: Result<DownloadedUpdateApk>,
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 object AppUpdateManager {
     private const val REPO_LATEST_URL = "https://api.github.com/repos/qualia-zero/monolith/releases/latest"
     private const val UPDATES_SUBDIR = "updates"
@@ -64,6 +73,20 @@ object AppUpdateManager {
     private const val READ_TIMEOUT_MS = 20_000
 
     const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    private val _latestDownloadCompletion = MutableStateFlow<UpdateDownloadCompletion?>(null)
+    val latestDownloadCompletion: StateFlow<UpdateDownloadCompletion?> = _latestDownloadCompletion.asStateFlow()
+
+    fun emitDownloadCompletion(release: AppUpdateRelease, result: Result<DownloadedUpdateApk>) {
+        _latestDownloadCompletion.value = UpdateDownloadCompletion(
+            release = release,
+            result = result,
+        )
+    }
+
+    fun clearDownloadCompletion() {
+        _latestDownloadCompletion.value = null
+    }
 
     fun getCurrentVersionName(context: Context): String {
         val info = runCatching {

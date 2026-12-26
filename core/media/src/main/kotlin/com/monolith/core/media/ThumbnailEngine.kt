@@ -39,9 +39,9 @@ object ThumbnailEngine {
     const val ART_MAX_LONG = 854
     const val ART_MAX_SHORT = 480
     const val ART_SIZE_SMALL = 192
-    const val LIST_THUMB_DEFAULT_PX = 128
+    const val LIST_THUMB_DEFAULT_PX = 384
 
-    private const val LIST_CACHE_MAX_BYTES = 24 * 1024 * 1024 // 24 MiB
+    private const val LIST_CACHE_MAX_BYTES = 48 * 1024 * 1024 // 48 MiB
     private const val FALLBACK_GENERATE_TIMEOUT_MS = 30_000L
     private const val DRIVE_FILES_URL_PREFIX = "https://www.googleapis.com/drive/v3/files/"
 

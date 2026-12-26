@@ -210,6 +210,7 @@ class FileTransferService : Service() {
     ) {
         val isInitiallyQueued = taskJobs.size >= MAX_CONCURRENT_JOBS
         val runningTitle = when (operation) {
+            TransferOperation.DOWNLOAD -> "Dateien herunterladen…"
             TransferOperation.COMPRESS -> "Archiv packen…"
             TransferOperation.SYNC -> "Ordner synchronisieren…"
             else -> "Archiv entpacken…"
@@ -304,6 +305,7 @@ class FileTransferService : Service() {
                                 ),
                             )
                             val doneTitle = when (operation) {
+                                TransferOperation.DOWNLOAD -> "Download abgeschlossen."
                                 TransferOperation.COMPRESS -> "Packen abgeschlossen."
                                 TransferOperation.SYNC -> "Synchronisation abgeschlossen."
                                 else -> "Entpacken abgeschlossen."
@@ -330,6 +332,7 @@ class FileTransferService : Service() {
                                 ),
                             )
                             val failTitle = when (operation) {
+                                TransferOperation.DOWNLOAD -> "Download fehlgeschlagen."
                                 TransferOperation.COMPRESS -> "Packen fehlgeschlagen."
                                 TransferOperation.SYNC -> "Synchronisation fehlgeschlagen."
                                 else -> "Entpacken fehlgeschlagen."
@@ -1115,6 +1118,39 @@ class FileTransferService : Service() {
                 engine.runSync(rule) { currentItem, processed, total ->
                     updateProgress(currentItem, processed, total)
                 }.map { it.toDisplaySummary() }
+            }
+        }
+
+        fun enqueueUpdateDownloadTask(
+            context: Context,
+            release: com.monolith.core.common.AppUpdateRelease,
+        ): Long {
+            val appCtx = context.applicationContext
+            val asset = release.apkAsset
+            val fileName = asset?.name ?: "Monolith-Update.apk"
+            val expectedBytes = (asset?.sizeBytes ?: 0L).coerceAtLeast(1L)
+            return enqueueArchiveTask(
+                context = appCtx,
+                operation = TransferOperation.DOWNLOAD,
+                initialItem = fileName,
+                totalBytes = expectedBytes,
+            ) { updateProgress ->
+                val result = com.monolith.core.common.AppUpdateManager.downloadUpdateApk(
+                    context = appCtx,
+                    release = release,
+                    onProgress = { progress ->
+                        val total = progress.totalBytes.takeIf { it > 0L } ?: expectedBytes
+                        updateProgress(fileName, progress.bytesDownloaded, total)
+                    },
+                )
+                com.monolith.core.common.AppUpdateManager.emitDownloadCompletion(release, result)
+                result.map { apk ->
+                    if (apk.inDownloads) {
+                        "In „Downloads“ gespeichert."
+                    } else {
+                        "Update bereit zur Installation."
+                    }
+                }
             }
         }
 
