@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
@@ -73,6 +74,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.monolith.core.model.LocationType
@@ -629,19 +631,42 @@ private fun SyncRuleCard(
                 )
             }
 
-            // Kompakte Pfad-Zeile mit Pfeil
-            val arrow = when (rule.direction) {
-                SyncDirection.UPLOAD_ONLY -> "→"
-                SyncDirection.DOWNLOAD_ONLY -> "←"
-                SyncDirection.TWO_WAY -> "⇄"
+            // Symmetrische Pfad-Zeile mit mittig zentriertem Richtungs-Icon
+            val directionArrowIcon = when (rule.direction) {
+                SyncDirection.UPLOAD_ONLY -> Icons.AutoMirrored.Outlined.ArrowForward
+                SyncDirection.DOWNLOAD_ONLY -> Icons.AutoMirrored.Filled.ArrowBack
+                SyncDirection.TWO_WAY -> Icons.Outlined.SyncAlt
             }
-            Text(
-                text = "$localDisplay  $arrow  $remoteDisplay",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = localDisplay,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = directionArrowIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = remoteDisplay,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
             // Kleine Status-Badges
             FlowRow(
@@ -935,13 +960,33 @@ private fun SyncRuleEditorScreen(
                                 }
                             },
                             label = {
-                                Text(
-                                    when (entry) {
-                                        SyncDirection.UPLOAD_ONLY -> "Lokal → $remoteShort"
-                                        SyncDirection.DOWNLOAD_ONLY -> "$remoteShort → Lokal"
-                                        SyncDirection.TWO_WAY -> "Zwei-Wege"
-                                    },
-                                )
+                                when (entry) {
+                                    SyncDirection.UPLOAD_ONLY -> Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Lokal")
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(remoteShort)
+                                    }
+                                    SyncDirection.DOWNLOAD_ONLY -> Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(remoteShort)
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text("Lokal")
+                                    }
+                                    SyncDirection.TWO_WAY -> Text("Zwei-Wege")
+                                }
                             },
                         )
                     }
