@@ -12,6 +12,7 @@ import android.util.LruCache
 import android.util.Size
 import com.monolith.core.common.MonolithDiagnostics
 import com.monolith.core.model.FileCategory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -190,7 +191,9 @@ object ThumbnailEngine {
                                 knownThumbnailUrls[normalizedPath] = it
                             }
                         }
-                        effectiveThumbnailUrl?.let { decodeRemoteThumbnail(it) }
+                        effectiveThumbnailUrl?.let {
+                            decodeRemoteThumbnail(upgradeDriveThumbnailUrl(it, targetPx))
+                        }
                     }
                 }
                 isDriveFile -> {
@@ -203,10 +206,10 @@ object ThumbnailEngine {
                         MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
                         null
                     } else {
-                        decodeRemoteThumbnail(effectiveThumbnailUrl)
+                        decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
                     }
                 }
-                !effectiveThumbnailUrl.isNullOrBlank() -> decodeRemoteThumbnail(effectiveThumbnailUrl)
+                !effectiveThumbnailUrl.isNullOrBlank() -> decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
                 else -> when (category) {
                     FileCategory.IMAGE -> decodeSampledImage(context, normalizedPath, targetPx)
                     FileCategory.VIDEO -> decodeVideoListThumbnail(context, normalizedPath, targetPx)
@@ -214,6 +217,8 @@ object ThumbnailEngine {
                     else -> null
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             MonolithDiagnostics.logWarn("ThumbnailEngine", "List thumbnail load failed for $normalizedPath: ${t.message}")
             null
@@ -229,17 +234,18 @@ object ThumbnailEngine {
         prepared
     }
 
-    private fun diskCacheFile(context: Context, cacheKey: String): File {
+    private fun diskCacheFile(context: Context, cacheKey: String, ext: String = "jpg"): File {
         val dir = File(context.applicationContext.cacheDir, "thumb_cache").apply { mkdirs() }
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(cacheKey.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        return File(dir, "$digest.png")
+        return File(dir, "$digest.$ext")
     }
 
     private fun readDiskThumbnail(context: Context, cacheKey: String): Bitmap? {
         return runCatching {
-            val file = diskCacheFile(context, cacheKey)
+            val jpgFile = diskCacheFile(context, cacheKey, "jpg")
+            val file = if (jpgFile.isFile) jpgFile else diskCacheFile(context, cacheKey, "png")
             if (!file.isFile) return null
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -250,15 +256,21 @@ object ThumbnailEngine {
 
     private fun writeDiskThumbnail(context: Context, cacheKey: String, bitmap: Bitmap) {
         runCatching {
-            val target = diskCacheFile(context, cacheKey)
+            val target = diskCacheFile(context, cacheKey, "jpg")
             val tmp = File(target.parentFile, "${target.name}.tmp")
             tmp.outputStream().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
             }
             if (!tmp.renameTo(target)) {
                 tmp.delete()
             }
         }
+    }
+
+    private fun upgradeDriveThumbnailUrl(url: String, targetPx: Int): String {
+        if (!url.contains("googleusercontent.com") && !url.contains("googleapis.com")) return url
+        val requested = targetPx.coerceAtLeast(256)
+        return url.replace(Regex("""=s\d+(?=$|[-?&])"""), "=s$requested")
     }
 
     private fun fetchDriveThumbnailLink(gdrivePath: String): String? {
@@ -655,7 +667,7 @@ object ThumbnailEngine {
     ): Bitmap? {
         val candidateTimesUs = longArrayOf(30_000_000L)
         var fallbackFrame: Bitmap? = null
-        val scaledBound = targetPx?.let { (it * 2).coerceAtLeast(256) }
+        val scaledBound = targetPx?.let { (it * 4) / 3 }?.coerceAtLeast(256)
 
         for (timeUs in candidateTimesUs) {
             val frame = if (scaledBound != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
