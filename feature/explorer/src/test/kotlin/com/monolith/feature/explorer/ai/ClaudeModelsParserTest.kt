@@ -27,9 +27,9 @@ class ClaudeModelsParserTest {
         assertEquals(
             listOf(
                 "claude-opus-4-6",
-                "claude-opus-4-20250514",
                 "claude-sonnet-4-6",
                 "claude-sonnet-4-5-20250929",
+                "claude-opus-4-20250514",
                 "claude-sonnet-4-20250514",
                 "claude-3-5-haiku-latest",
             ),

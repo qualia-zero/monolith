@@ -6,10 +6,10 @@ import org.junit.Test
 class ProviderFolderClassificationTest {
 
     @Test
-    fun `claude models are grouped into Opus, Sonnet, Haiku folders`() {
-        assertEquals("Claude Opus", ClaudeAiProvider.classifyClaudeFolder("claude-opus-4-20250514"))
-        assertEquals("Claude Sonnet", ClaudeAiProvider.classifyClaudeFolder("claude-3-7-sonnet-latest"))
-        assertEquals("Claude Haiku", ClaudeAiProvider.classifyClaudeFolder("claude-3-5-haiku-latest"))
+    fun `claude models are grouped into Claude folder`() {
+        assertEquals("Claude", ClaudeAiProvider.classifyClaudeFolder("claude-opus-4-20250514"))
+        assertEquals("Claude", ClaudeAiProvider.classifyClaudeFolder("claude-3-7-sonnet-latest"))
+        assertEquals("Claude", ClaudeAiProvider.classifyClaudeFolder("claude-3-5-haiku-latest"))
         assertEquals("Claude", ClaudeAiProvider.classifyClaudeFolder("claude-instant-1.2"))
     }
 
