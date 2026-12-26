@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -86,7 +87,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +105,7 @@ import com.monolith.core.model.PlayerSettings
 import com.monolith.core.model.ResumeMode
 import com.monolith.core.ui.components.MonolithSwitch
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
+import com.monolith.core.ui.theme.clearFocusOnTap
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -763,6 +768,7 @@ private fun PlayerSettingsSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clearFocusOnTap()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 28.dp),
@@ -896,6 +902,8 @@ private fun PlayerSettingsSheetContent(
             },
         )
         if (settings.preloadEnabled) {
+            val focusManager = LocalFocusManager.current
+            val keyboardController = LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = preloadDraft,
                 onValueChange = { raw ->
@@ -907,8 +915,8 @@ private fun PlayerSettingsSheetContent(
                     }
                 },
                 placeholder = { Text("128") },
-                suffix = { Text("MiB") },
-                supportingText = { Text("Größe in MiB; 0 = unbegrenzt.") },
+                suffix = { Text("MB") },
+                supportingText = { Text("Größe in MB; 0 = unbegrenzt.") },
                 trailingIcon = if (settings.preloadLimitMb != 128) {
                     {
                         IconButton(
@@ -926,7 +934,16 @@ private fun PlayerSettingsSheetContent(
                 } else {
                     null
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    },
+                ),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

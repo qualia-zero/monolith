@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
+import com.monolith.core.ui.theme.clearFocusOnTap
 
 /**
  * Unified Monolith dialog with theme-matched cut-corner frame, subtle border,
@@ -66,6 +67,7 @@ fun MonolithDialog(
             modifier = modifier
                 .fillMaxWidth(if (wide) 0.94f else 0.88f)
                 .heightIn(max = maxDialogHeight)
+                .clearFocusOnTap()
                 .graphicsLayer {
                     val p = enterAnim.value
                     alpha = p
