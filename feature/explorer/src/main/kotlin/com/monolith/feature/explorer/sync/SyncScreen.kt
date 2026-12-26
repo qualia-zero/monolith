@@ -515,7 +515,7 @@ fun SyncScreen(
                                         item.action == SyncActionType.DOWNLOAD_NEW || item.action == SyncActionType.DOWNLOAD_UPDATE ->
                                             "↓ Herunterladen"
                                         item.action == SyncActionType.DELETE_LOCAL -> "× Lokal löschen"
-                                        item.action == SyncActionType.DELETE_REMOTE -> "× Ziel löschen"
+                                        item.action == SyncActionType.DELETE_REMOTE -> "× ${remoteShortLabel(rule.remotePath)} löschen"
                                         else -> "• Überspringen"
                                     }
                                     Row(
@@ -585,9 +585,10 @@ private fun SyncRuleCard(
         SyncDirection.DOWNLOAD_ONLY -> Icons.Outlined.Download
         SyncDirection.TWO_WAY -> Icons.Outlined.SyncAlt
     }
+    val remoteShort = remoteShortLabel(rule.remotePath)
     val directionChipText = when (rule.direction) {
-        SyncDirection.UPLOAD_ONLY -> "Lokal → Ziel"
-        SyncDirection.DOWNLOAD_ONLY -> "Ziel → Lokal"
+        SyncDirection.UPLOAD_ONLY -> "Lokal → $remoteShort"
+        SyncDirection.DOWNLOAD_ONLY -> "$remoteShort → Lokal"
         SyncDirection.TWO_WAY -> "Zwei-Wege"
     }
 
@@ -651,7 +652,13 @@ private fun SyncRuleCard(
                 if (rule.direction != SyncDirection.TWO_WAY && rule.deleteSourceAfterSync) {
                     SyncMetaBadge("Verschieben")
                 } else if (rule.deleteMissing) {
-                    SyncMetaBadge("Löschen im Ziel")
+                    SyncMetaBadge(
+                        when (rule.direction) {
+                            SyncDirection.UPLOAD_ONLY -> "Fehlende in $remoteShort löschen"
+                            SyncDirection.DOWNLOAD_ONLY -> "Fehlende lokal löschen"
+                            SyncDirection.TWO_WAY -> "Löschungen übernehmen"
+                        },
+                    )
                 }
                 SyncMetaBadge(scheduleLabel(rule.scheduleInterval))
             }
@@ -774,6 +781,7 @@ private fun SyncRuleEditorScreen(
         if (localPath.isBlank()) "" else formatLocalDisplay(localPath, defaultRootDir)
     }
 
+    val remoteShort = remoteShortLabel(remotePath)
     val isOneWay = direction == SyncDirection.UPLOAD_ONLY || direction == SyncDirection.DOWNLOAD_ONLY
     val isRemoteValid = remotePath.startsWith("gdrive://") || remotePath.startsWith("smb://")
     val isLocalValid = localPath.isNotBlank() && !localPath.startsWith("gdrive://") && !localPath.startsWith("smb://")
@@ -892,7 +900,7 @@ private fun SyncRuleEditorScreen(
                         onOpenPicker(
                             LocalPickerRequest(
                                 mode = LocalPickerMode.SINGLE_DIRECTORY,
-                                title = "Zielordner wählen",
+                                title = "Cloud-/SMB-Ordner wählen",
                                 initialDirectory = remotePath.ifBlank { "gdrive://root" },
                                 onConfirm = { picked ->
                                     val chosen = picked.firstOrNull().orEmpty()
@@ -929,8 +937,8 @@ private fun SyncRuleEditorScreen(
                             label = {
                                 Text(
                                     when (entry) {
-                                        SyncDirection.UPLOAD_ONLY -> "Lokal → Ziel"
-                                        SyncDirection.DOWNLOAD_ONLY -> "Ziel → Lokal"
+                                        SyncDirection.UPLOAD_ONLY -> "Lokal → $remoteShort"
+                                        SyncDirection.DOWNLOAD_ONLY -> "$remoteShort → Lokal"
                                         SyncDirection.TWO_WAY -> "Zwei-Wege"
                                     },
                                 )
@@ -940,8 +948,13 @@ private fun SyncRuleEditorScreen(
                 }
 
                 if (isOneWay) {
+                    val moveTitle = if (direction == SyncDirection.UPLOAD_ONLY) {
+                        "Lokale Dateien nach Upload löschen"
+                    } else {
+                        "Dateien in $remoteShort nach Download löschen"
+                    }
                     SyncToggleRow(
-                        title = "Nach Übertragung löschen",
+                        title = moveTitle,
                         subtitle = "Verschiebt Dateien, statt sie zu kopieren. Gelöscht wird erst nach geprüfter Übertragung.",
                         checked = deleteSourceAfterSync,
                         onCheckedChange = { checked ->
@@ -952,9 +965,17 @@ private fun SyncRuleEditorScreen(
                 }
 
                 if (!(isOneWay && deleteSourceAfterSync)) {
+                    val (deleteTitle, deleteSubtitle) = when (direction) {
+                        SyncDirection.UPLOAD_ONLY ->
+                            "Fehlende in $remoteShort löschen" to "Entfernt Dateien in $remoteShort, wenn sie lokal fehlen."
+                        SyncDirection.DOWNLOAD_ONLY ->
+                            "Fehlende lokale Dateien löschen" to "Entfernt lokale Dateien, wenn sie in $remoteShort fehlen."
+                        SyncDirection.TWO_WAY ->
+                            "Löschungen übernehmen" to "Entfernt Dateien auf der Gegenseite, wenn sie seit dem letzten Abgleich gelöscht wurden."
+                    }
                     SyncToggleRow(
-                        title = "Fehlende Dateien löschen",
-                        subtitle = "Entfernt Dateien im Ziel, wenn sie in der Quelle fehlen.",
+                        title = deleteTitle,
+                        subtitle = deleteSubtitle,
                         checked = deleteMissing,
                         onCheckedChange = { deleteMissing = it },
                     )
@@ -1032,7 +1053,7 @@ private fun SyncRuleEditorScreen(
                                                 when (strategy) {
                                                     SyncConflictStrategy.NEWEST_WINS -> "Neuere gewinnt"
                                                     SyncConflictStrategy.LOCAL_WINS -> "Lokal gewinnt"
-                                                    SyncConflictStrategy.REMOTE_WINS -> "Ziel gewinnt"
+                                                    SyncConflictStrategy.REMOTE_WINS -> "$remoteShort gewinnt"
                                                     SyncConflictStrategy.SKIP -> "Überspringen"
                                                 },
                                             )
@@ -1176,6 +1197,12 @@ private suspend fun resolveRemoteDisplayName(context: Context, remotePath: Strin
         }
     }
     return formatRemoteFallback(context, remotePath)
+}
+
+private fun remoteShortLabel(remotePath: String): String = when {
+    remotePath.startsWith("smb://") -> "SMB"
+    remotePath.startsWith("gdrive://") -> "Drive"
+    else -> "Cloud/SMB"
 }
 
 private fun scheduleLabel(interval: SyncScheduleInterval): String = when (interval) {
