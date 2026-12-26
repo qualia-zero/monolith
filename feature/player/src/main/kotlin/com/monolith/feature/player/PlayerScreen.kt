@@ -6,10 +6,12 @@ import android.view.SurfaceView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,9 +77,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -334,6 +339,7 @@ private fun VideoPlayerContent(
                         cacheDurationSec = state.cacheDurationSec,
                         showBufferIndicator = isNetworkUri(state.mediaUri),
                         timeTextColor = Color.White,
+                        isDarkSurface = true,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     TransportControlsRow(
@@ -501,6 +507,7 @@ private fun AudioPlayerContent(
                     cacheDurationSec = state.cacheDurationSec,
                     showBufferIndicator = isNetworkUri(state.mediaUri),
                     timeTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isDarkSurface = isSystemInDarkTheme(),
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -516,6 +523,7 @@ private fun AudioPlayerContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeekBarRow(
     positionMs: Long,
@@ -523,6 +531,7 @@ private fun SeekBarRow(
     cacheDurationSec: Double,
     showBufferIndicator: Boolean,
     timeTextColor: Color,
+    isDarkSurface: Boolean,
 ) {
     val safeDuration = durationMs.coerceAtLeast(0L)
     var isDragging by remember { mutableStateOf(false) }
@@ -543,43 +552,95 @@ private fun SeekBarRow(
     }
 
     val displayPosMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val activeTrackColor = if (safeDuration > 0L) primaryColor else primaryColor.copy(alpha = 0.4f)
+    val bufferedTrackColor = if (isDarkSurface) {
+        lerp(primaryColor, Color.Black, 0.48f)
+    } else {
+        lerp(primaryColor, Color.White, 0.58f)
+    }
+    val unbufferedTrackColor = if (isDarkSurface) {
+        Color.White.copy(alpha = 0.22f)
+    } else {
+        timeTextColor.copy(alpha = 0.18f)
+    }
+    val thumbSize = if (isDragging) 16.dp else 12.dp
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (bufferedFraction > currentFraction) {
-                LinearProgressIndicator(
-                    progress = { bufferedFraction },
+        Slider(
+            value = currentFraction,
+            onValueChange = { fraction ->
+                isDragging = true
+                dragFraction = fraction
+            },
+            onValueChangeFinished = {
+                if (safeDuration > 0L) {
+                    MpvEngine.seekTo((dragFraction * safeDuration).toLong())
+                }
+                isDragging = false
+            },
+            enabled = safeDuration > 0L,
+            colors = SliderDefaults.colors(
+                thumbColor = activeTrackColor,
+                activeTrackColor = activeTrackColor,
+                inactiveTrackColor = unbufferedTrackColor,
+            ),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(thumbSize)
+                        .clip(CircleShape)
+                        .background(activeTrackColor),
+                )
+            },
+            track = {
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .height(3.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                    trackColor = Color.Transparent,
-                )
-            }
-            Slider(
-                value = currentFraction,
-                onValueChange = { fraction ->
-                    isDragging = true
-                    dragFraction = fraction
-                },
-                onValueChangeFinished = {
-                    if (safeDuration > 0L) {
-                        MpvEngine.seekTo((dragFraction * safeDuration).toLong())
+                        .height(20.dp),
+                ) {
+                    val trackHeightPx = 4.dp.toPx()
+                    val centerY = size.height / 2f
+                    val radiusPx = trackHeightPx / 2f
+                    val startX = radiusPx
+                    val endX = (size.width - radiusPx).coerceAtLeast(startX)
+                    val span = endX - startX
+
+                    // Base unbuffered track
+                    drawLine(
+                        color = unbufferedTrackColor,
+                        start = Offset(startX, centerY),
+                        end = Offset(endX, centerY),
+                        strokeWidth = trackHeightPx,
+                        cap = StrokeCap.Round,
+                    )
+
+                    // Buffered / preload track (seamless, no gap or border)
+                    if (bufferedFraction > currentFraction && span > 0f) {
+                        val bufferedEndX = startX + span * bufferedFraction.coerceIn(0f, 1f)
+                        drawLine(
+                            color = bufferedTrackColor,
+                            start = Offset(startX, centerY),
+                            end = Offset(bufferedEndX, centerY),
+                            strokeWidth = trackHeightPx,
+                            cap = StrokeCap.Round,
+                        )
                     }
-                    isDragging = false
-                },
-                enabled = safeDuration > 0L,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = timeTextColor.copy(alpha = 0.25f),
-                ),
-            )
-        }
+
+                    // Active playback track
+                    if (currentFraction > 0f && span > 0f) {
+                        val activeEndX = startX + span * currentFraction.coerceIn(0f, 1f)
+                        drawLine(
+                            color = activeTrackColor,
+                            start = Offset(startX, centerY),
+                            end = Offset(activeEndX, centerY),
+                            strokeWidth = trackHeightPx,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            },
+        )
 
         Row(
             modifier = Modifier

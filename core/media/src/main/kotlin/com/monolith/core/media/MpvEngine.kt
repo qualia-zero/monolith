@@ -115,9 +115,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setOptionString("force-window", "yes")
             MPVLib.setOptionString("cache", "yes")
             MPVLib.setOptionString("cache-pause", "yes")
-            MPVLib.setOptionString("cache-pause-wait", "4")
+            MPVLib.setOptionString("cache-pause-wait", "2")
             applyPreloadOptions(settings.preloadEnabled, settings.preloadLimitMb, useSetOption = true)
-            MPVLib.setOptionString("stream-buffer-size", "1MiB")
             MPVLib.setOptionString("demuxer-seekable-cache", "yes")
             MPVLib.setOptionString("hr-seek-framedrop", "yes")
             MPVLib.setOptionString("framedrop", "vo")
@@ -414,30 +413,36 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         val maxBytes: String
         val maxBackBytes: String
         val readaheadSecs: String
+        val streamBufferSize: String
         if (!enabled) {
             maxBytes = "4MiB"
             maxBackBytes = "1MiB"
             readaheadSecs = "2"
+            streamBufferSize = "512KiB"
         } else if (limitMb == 0) {
             maxBytes = "64GiB"
             maxBackBytes = "512MiB"
             readaheadSecs = "864000"
+            streamBufferSize = "4MiB"
         } else {
             val backMb = (limitMb / 4).coerceIn(1, 512)
             maxBytes = "${limitMb}MiB"
             maxBackBytes = "${backMb}MiB"
             readaheadSecs = "864000"
+            streamBufferSize = "4MiB"
         }
         if (useSetOption) {
             MPVLib.setOptionString("demuxer-max-bytes", maxBytes)
             MPVLib.setOptionString("demuxer-max-back-bytes", maxBackBytes)
             MPVLib.setOptionString("demuxer-readahead-secs", readaheadSecs)
             MPVLib.setOptionString("cache-secs", readaheadSecs)
+            MPVLib.setOptionString("stream-buffer-size", streamBufferSize)
         } else {
             MPVLib.setPropertyString("demuxer-max-bytes", maxBytes)
             MPVLib.setPropertyString("demuxer-max-back-bytes", maxBackBytes)
             MPVLib.setPropertyString("demuxer-readahead-secs", readaheadSecs)
             MPVLib.setPropertyString("cache-secs", readaheadSecs)
+            MPVLib.setPropertyString("stream-buffer-size", streamBufferSize)
         }
     }
 
