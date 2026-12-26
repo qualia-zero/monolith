@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.SdStorage
@@ -72,7 +71,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VideoFile
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1431,7 +1429,6 @@ fun ExplorerScreen(
             CornerMenuItem(
                 id = "view_mode",
                 label = if (viewMode == ViewMode.GRID) "Listenansicht" else "Galerieansicht",
-                icon = if (viewMode == ViewMode.GRID) Icons.Outlined.ViewList else Icons.Outlined.GridView,
                 onClick = {
                     val nextMode = if (viewMode == ViewMode.GRID) ViewMode.LIST else ViewMode.GRID
                     AppSettingsStore.update { it.copy(explorerViewMode = nextMode) }

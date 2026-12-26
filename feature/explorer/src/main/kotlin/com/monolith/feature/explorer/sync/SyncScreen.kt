@@ -1,8 +1,12 @@
 package com.monolith.feature.explorer.sync
 
+import android.content.Context
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +25,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.outlined.Sync
@@ -51,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -83,6 +92,9 @@ import com.monolith.core.ui.haptics.MonolithHaptics
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.LocalMonolithThemeMode
 import com.monolith.core.vfs.FileTransferService
+import com.monolith.core.vfs.GoogleDriveVfsProvider
+import com.monolith.core.vfs.SmbConnectionStore
+import com.monolith.core.vfs.SmbPathParser
 import com.monolith.core.vfs.SyncEngine
 import com.monolith.core.vfs.SyncPreviewResult
 import com.monolith.core.vfs.SyncRuleStore
@@ -127,7 +139,7 @@ fun SyncScreen(
     var menuAnchorCenter by remember { mutableStateOf(Offset.Unspecified) }
 
     var editingRule by remember { mutableStateOf<SyncRule?>(null) }
-    var showRuleDialog by remember { mutableStateOf(false) }
+    var showEditorScreen by remember { mutableStateOf(false) }
     var deleteConfirmRule by remember { mutableStateOf<SyncRule?>(null) }
     var pickerRequest by remember { mutableStateOf<LocalPickerRequest?>(null) }
 
@@ -137,6 +149,33 @@ fun SyncScreen(
     var previewError by remember { mutableStateOf<String?>(null) }
 
     val syncEngine = remember(context) { SyncEngine(context.applicationContext) }
+
+    if (showEditorScreen) {
+        SyncRuleEditorScreen(
+            initialRule = editingRule,
+            defaultRootDir = defaultRootDir,
+            onOpenPicker = { request -> pickerRequest = request },
+            onSave = { rule ->
+                val saved = SyncRuleStore.upsertRule(context, rule)
+                SyncScheduler.reschedule(context, saved)
+                showEditorScreen = false
+                editingRule = null
+            },
+            onBack = {
+                showEditorScreen = false
+                editingRule = null
+            },
+            modifier = modifier,
+        )
+        pickerRequest?.let { req ->
+            LocalPathPickerDialog(
+                request = req,
+                defaultRootDir = defaultRootDir,
+                onDismiss = { pickerRequest = null },
+            )
+        }
+        return
+    }
 
     BackHandler(enabled = starMenuExpanded || menuExpanded) {
         starMenuExpanded = false
@@ -233,7 +272,7 @@ fun SyncScreen(
                 FloatingActionButton(
                     onClick = {
                         editingRule = null
-                        showRuleDialog = true
+                        showEditorScreen = true
                     },
                     shape = LocalMonolithButtonShape.current,
                 ) {
@@ -246,7 +285,7 @@ fun SyncScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .padding(24.dp),
+                        .padding(32.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -261,18 +300,19 @@ fun SyncScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Lege eine Regel an, um lokale Ordner automatisch oder manuell mit Google Drive oder SMB abzugleichen.",
+                        text = "Lege eine Regel an, um lokale Ordner mit Google Drive oder SMB abzugleichen.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(modifier = Modifier.size(4.dp))
                     Button(
                         shape = LocalMonolithButtonShape.current,
                         onClick = {
                             editingRule = null
-                            showRuleDialog = true
+                            showEditorScreen = true
                         },
                     ) {
-                        Text("Neue Regel anlegen")
+                        Text("Neue Regel")
                     }
                 }
             } else {
@@ -280,12 +320,13 @@ fun SyncScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(items = rules, key = { it.id }) { rule ->
                         SyncRuleCard(
                             rule = rule,
+                            defaultRootDir = defaultRootDir,
                             onToggleEnabled = { enabled ->
                                 val updated = SyncRuleStore.upsertRule(context, rule.copy(enabled = enabled))
                                 SyncScheduler.reschedule(context, updated)
@@ -299,7 +340,7 @@ fun SyncScreen(
                             },
                             onEdit = {
                                 editingRule = rule
-                                showRuleDialog = true
+                                showEditorScreen = true
                             },
                             onDelete = { deleteConfirmRule = rule },
                         )
@@ -329,10 +370,9 @@ fun SyncScreen(
                 CornerMenuItem(
                     id = "sync_new_rule",
                     label = "Neue Regel",
-                    icon = Icons.Outlined.Add,
                     onClick = {
                         editingRule = null
-                        showRuleDialog = true
+                        showEditorScreen = true
                     },
                 ),
             )
@@ -341,7 +381,6 @@ fun SyncScreen(
                     CornerMenuItem(
                         id = "sync_run_all",
                         label = "Alle aktiven starten",
-                        icon = Icons.Outlined.Sync,
                         onClick = {
                             val active = rules.filter { it.enabled }
                             active.forEach { FileTransferService.enqueueSyncTask(context, it) }
@@ -366,32 +405,6 @@ fun SyncScreen(
             anchorCenter = menuAnchorCenter,
             items = cornerItems,
             onDismiss = { menuExpanded = false },
-        )
-    }
-
-    if (showRuleDialog) {
-        SyncRuleEditorDialog(
-            initialRule = editingRule,
-            defaultRootDir = defaultRootDir,
-            onOpenPicker = { request -> pickerRequest = request },
-            onSave = { rule ->
-                val saved = SyncRuleStore.upsertRule(context, rule)
-                SyncScheduler.reschedule(context, saved)
-                showRuleDialog = false
-                editingRule = null
-            },
-            onDismiss = {
-                showRuleDialog = false
-                editingRule = null
-            },
-        )
-    }
-
-    pickerRequest?.let { req ->
-        LocalPathPickerDialog(
-            request = req,
-            defaultRootDir = defaultRootDir,
-            onDismiss = { pickerRequest = null },
         )
     }
 
@@ -426,7 +439,7 @@ fun SyncScreen(
                 previewResult = null
                 previewError = null
             },
-            confirmLabel = "Jetzt synchronisieren",
+            confirmLabel = "Starten",
             confirmEnabled = !previewLoading && previewError == null && (previewResult?.items?.isNotEmpty() == true),
             onConfirmClick = {
                 previewRule = null
@@ -453,7 +466,7 @@ fun SyncScreen(
                 previewResult != null -> {
                     val items = previewResult!!.items
                     if (items.isEmpty()) {
-                        Text("Keine Änderungen gefunden. Beide Ordner sind bereits synchron.")
+                        Text("Beide Ordner sind bereits auf demselben Stand.")
                     } else {
                         val uploads = items.count {
                             it.action == SyncActionType.UPLOAD_NEW || it.action == SyncActionType.UPLOAD_UPDATE
@@ -461,60 +474,73 @@ fun SyncScreen(
                         val downloads = items.count {
                             it.action == SyncActionType.DOWNLOAD_NEW || it.action == SyncActionType.DOWNLOAD_UPDATE
                         }
-                        val directDeletes = items.count {
-                            it.action == SyncActionType.DELETE_LOCAL || it.action == SyncActionType.DELETE_REMOTE
+                        val deletes = items.count {
+                            it.action == SyncActionType.DELETE_LOCAL ||
+                                it.action == SyncActionType.DELETE_REMOTE ||
+                                it.deleteSourceAfterTransfer
                         }
-                        val moveDeletes = items.count { it.deleteSourceAfterTransfer }
                         val skipped = items.count { it.action == SyncActionType.CONFLICT_SKIP }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val summaryParts = buildList {
+                                if (uploads > 0) add("$uploads hochladen")
+                                if (downloads > 0) add("$downloads herunterladen")
+                                if (deletes > 0) add("$deletes löschen")
+                                if (skipped > 0) add("$skipped überspringen")
+                            }
                             Text(
-                                text = buildString {
-                                    if (uploads > 0) append("$uploads× Hochladen. ")
-                                    if (downloads > 0) append("$downloads× Herunterladen. ")
-                                    if (directDeletes > 0) append("$directDeletes× Quelle/Ziel löschen. ")
-                                    if (moveDeletes > 0) append("($moveDeletes× nach Transfer löschen.) ")
-                                    if (skipped > 0) append("$skipped× Überspringen.")
-                                }.trim(),
-                                style = MaterialTheme.typography.bodySmall,
+                                text = summaryParts.joinToString(" · ") + ".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            HorizontalDivider(thickness = 0.5.dp)
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 260.dp)
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items.take(100).forEach { item ->
-                                    val prefix = when {
-                                        item.action == SyncActionType.UPLOAD_NEW && item.deleteSourceAfterTransfer -> "↑ Verschieben"
-                                        item.action == SyncActionType.UPLOAD_UPDATE && item.deleteSourceAfterTransfer -> "↑ Aktualisieren & löschen"
-                                        item.action == SyncActionType.DOWNLOAD_NEW && item.deleteSourceAfterTransfer -> "↓ Verschieben"
-                                        item.action == SyncActionType.DOWNLOAD_UPDATE && item.deleteSourceAfterTransfer -> "↓ Aktualisieren & löschen"
-                                        item.action == SyncActionType.UPLOAD_NEW -> "↑ Hochladen"
-                                        item.action == SyncActionType.UPLOAD_UPDATE -> "↑ Aktualisieren"
-                                        item.action == SyncActionType.DOWNLOAD_NEW -> "↓ Herunterladen"
-                                        item.action == SyncActionType.DOWNLOAD_UPDATE -> "↓ Aktualisieren"
+                                    val badge = when {
+                                        item.deleteSourceAfterTransfer &&
+                                            (item.action == SyncActionType.UPLOAD_NEW || item.action == SyncActionType.UPLOAD_UPDATE) ->
+                                            "↑ Verschieben"
+                                        item.deleteSourceAfterTransfer &&
+                                            (item.action == SyncActionType.DOWNLOAD_NEW || item.action == SyncActionType.DOWNLOAD_UPDATE) ->
+                                            "↓ Verschieben"
+                                        item.action == SyncActionType.UPLOAD_NEW || item.action == SyncActionType.UPLOAD_UPDATE ->
+                                            "↑ Hochladen"
+                                        item.action == SyncActionType.DOWNLOAD_NEW || item.action == SyncActionType.DOWNLOAD_UPDATE ->
+                                            "↓ Herunterladen"
                                         item.action == SyncActionType.DELETE_LOCAL -> "× Lokal löschen"
-                                        item.action == SyncActionType.DELETE_REMOTE -> "× Entfernt löschen"
+                                        item.action == SyncActionType.DELETE_REMOTE -> "× Ziel löschen"
                                         else -> "• Überspringen"
                                     }
-                                    Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
                                         Text(
-                                            text = "$prefix: ${item.relativePath}",
+                                            text = badge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (item.action == SyncActionType.DELETE_LOCAL ||
+                                                item.action == SyncActionType.DELETE_REMOTE
+                                            ) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                        )
+                                        Text(
+                                            text = item.relativePath,
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
-                                        if (item.reason.isNotBlank()) {
-                                            Text(
-                                                text = item.reason,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
                                     }
                                 }
                                 if (items.size > 100) {
@@ -533,110 +559,128 @@ fun SyncScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncRuleCard(
     rule: SyncRule,
+    defaultRootDir: String,
     onToggleEnabled: (Boolean) -> Unit,
     onPreview: () -> Unit,
     onSyncNow: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val remoteDisplay by produceState(
+        initialValue = formatRemoteFallback(context, rule.remotePath),
+        key1 = rule.remotePath,
+    ) {
+        value = resolveRemoteDisplayName(context, rule.remotePath)
+    }
+    val localDisplay = remember(rule.localPath, defaultRootDir) {
+        formatLocalDisplay(rule.localPath, defaultRootDir)
+    }
     val directionIcon = when (rule.direction) {
         SyncDirection.UPLOAD_ONLY -> Icons.Outlined.CloudUpload
         SyncDirection.DOWNLOAD_ONLY -> Icons.Outlined.Download
         SyncDirection.TWO_WAY -> Icons.Outlined.SyncAlt
     }
-    val directionLabel = when {
-        rule.direction == SyncDirection.UPLOAD_ONLY && rule.deleteSourceAfterSync -> "Lokal → Ziel (Verschieben)"
-        rule.direction == SyncDirection.UPLOAD_ONLY -> "Lokal → Ziel"
-        rule.direction == SyncDirection.DOWNLOAD_ONLY && rule.deleteSourceAfterSync -> "Ziel → Lokal (Verschieben)"
-        rule.direction == SyncDirection.DOWNLOAD_ONLY -> "Ziel → Lokal"
-        else -> "Zwei-Wege"
-    }
-    val remoteLabel = when (rule.remoteLocationType) {
-        LocationType.SMB -> "SMB"
-        else -> "Google Drive"
+    val directionChipText = when (rule.direction) {
+        SyncDirection.UPLOAD_ONLY -> "Lokal → Ziel"
+        SyncDirection.DOWNLOAD_ONLY -> "Ziel → Lokal"
+        SyncDirection.TWO_WAY -> "Zwei-Wege"
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
                     imageVector = directionIcon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (rule.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = rule.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "$directionLabel • $remoteLabel • ${scheduleLabel(rule.scheduleInterval)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = rule.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 MonolithSwitch(
                     checked = rule.enabled,
                     onCheckedChange = onToggleEnabled,
                 )
             }
 
+            // Kompakte Pfad-Zeile mit Pfeil
+            val arrow = when (rule.direction) {
+                SyncDirection.UPLOAD_ONLY -> "→"
+                SyncDirection.DOWNLOAD_ONLY -> "←"
+                SyncDirection.TWO_WAY -> "⇄"
+            }
             Text(
-                text = "Lokal: ${rule.localPath}",
-                style = MaterialTheme.typography.bodySmall,
+                text = "$localDisplay  $arrow  $remoteDisplay",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Ziel: ${rule.remotePath}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (rule.lastSyncMs > 0L) {
+            // Kleine Status-Badges
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SyncMetaBadge(directionChipText)
+                if (rule.direction != SyncDirection.TWO_WAY && rule.deleteSourceAfterSync) {
+                    SyncMetaBadge("Verschieben")
+                } else if (rule.deleteMissing) {
+                    SyncMetaBadge("Löschen im Ziel")
+                }
+                SyncMetaBadge(scheduleLabel(rule.scheduleInterval))
+            }
+
+            // Einzeiliger Status
+            val statusText = if (rule.lastSyncMs > 0L) {
                 val formatted = remember(rule.lastSyncMs) {
                     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.GERMAN)
                         .format(Date(rule.lastSyncMs))
                 }
-                val statusText = if (rule.lastError.isNotBlank()) {
+                if (rule.lastError.isNotBlank()) {
                     "Fehler ($formatted): ${rule.lastError}"
                 } else {
                     "Zuletzt ($formatted): ${rule.lastResultSummary}"
                 }
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (rule.lastError.isNotBlank()) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            } else {
+                "Noch nicht ausgeführt."
             }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (rule.lastError.isNotBlank()) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -645,28 +689,28 @@ private fun SyncRuleCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onPreview, shape = LocalMonolithButtonShape.current) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onPreview, shape = LocalMonolithButtonShape.current) {
                         Icon(Icons.Outlined.Preview, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(4.dp))
+                        Spacer(modifier = Modifier.size(6.dp))
                         Text("Vorschau")
                     }
-                    OutlinedButton(onClick = onSyncNow, shape = LocalMonolithButtonShape.current) {
+                    Button(onClick = onSyncNow, shape = LocalMonolithButtonShape.current) {
                         Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(4.dp))
+                        Spacer(modifier = Modifier.size(6.dp))
                         Text("Starten")
                     }
                 }
                 Row {
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Bearbeiten", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Edit, contentDescription = "Bearbeiten", modifier = Modifier.size(20.dp))
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
                             Icons.Outlined.Delete,
                             contentDescription = "Löschen",
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -675,15 +719,32 @@ private fun SyncRuleCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SyncRuleEditorDialog(
+private fun SyncMetaBadge(text: String) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SyncRuleEditorScreen(
     initialRule: SyncRule?,
     defaultRootDir: String,
     onOpenPicker: (LocalPickerRequest) -> Unit,
     onSave: (SyncRule) -> Unit,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var name by remember(initialRule) { mutableStateOf(initialRule?.name.orEmpty()) }
     var localPath by remember(initialRule) { mutableStateOf(initialRule?.localPath.orEmpty()) }
     var remotePath by remember(initialRule) { mutableStateOf(initialRule?.remotePath.orEmpty()) }
@@ -701,66 +762,109 @@ private fun SyncRuleEditorDialog(
     var includeSubfolders by remember(initialRule) { mutableStateOf(initialRule?.includeSubfolders ?: true) }
     var ignoreHidden by remember(initialRule) { mutableStateOf(initialRule?.ignoreHidden ?: true) }
     var wifiOnly by remember(initialRule) { mutableStateOf(initialRule?.wifiOnly ?: true) }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    val remoteDisplay by produceState(
+        initialValue = if (remotePath.isBlank()) "" else formatRemoteFallback(context, remotePath),
+        key1 = remotePath,
+    ) {
+        value = if (remotePath.isBlank()) "" else resolveRemoteDisplayName(context, remotePath)
+    }
+    val localDisplay = remember(localPath, defaultRootDir) {
+        if (localPath.isBlank()) "" else formatLocalDisplay(localPath, defaultRootDir)
+    }
 
     val isOneWay = direction == SyncDirection.UPLOAD_ONLY || direction == SyncDirection.DOWNLOAD_ONLY
     val isRemoteValid = remotePath.startsWith("gdrive://") || remotePath.startsWith("smb://")
     val isLocalValid = localPath.isNotBlank() && !localPath.startsWith("gdrive://") && !localPath.startsWith("smb://")
+    val canSave = isLocalValid && isRemoteValid
 
-    MonolithDialog(
-        onDismissRequest = onDismiss,
-        title = if (initialRule == null) "Neue Regel" else "Regel bearbeiten",
-        dismissLabel = "Abbrechen",
-        onDismissClick = onDismiss,
-        confirmLabel = "Speichern",
-        confirmEnabled = isLocalValid && isRemoteValid,
-        onConfirmClick = {
-            val remoteType = if (remotePath.startsWith("smb://")) LocationType.SMB else LocationType.GOOGLE_DRIVE
-            val effectiveName = name.trim().ifBlank {
-                File(localPath).name.ifBlank { "Synchronisation" }
-            }
-            onSave(
-                SyncRule(
-                    id = initialRule?.id ?: UUID.randomUUID().toString(),
-                    name = effectiveName,
-                    localPath = localPath.trim(),
-                    remotePath = remotePath.trim(),
-                    remoteLocationType = remoteType,
-                    direction = direction,
-                    conflictStrategy = conflictStrategy,
-                    deleteMissing = if (isOneWay && deleteSourceAfterSync) false else deleteMissing,
-                    deleteSourceAfterSync = if (isOneWay) deleteSourceAfterSync else false,
-                    includeSubfolders = includeSubfolders,
-                    ignoreHidden = ignoreHidden,
-                    wifiOnly = wifiOnly,
-                    scheduleInterval = scheduleInterval,
-                    enabled = initialRule?.enabled ?: true,
-                    lastSyncMs = initialRule?.lastSyncMs ?: 0L,
-                    lastResultSummary = initialRule?.lastResultSummary.orEmpty(),
-                    lastError = initialRule?.lastError.orEmpty(),
-                ),
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = if (LocalMonolithThemeMode.current == ThemeMode.OBSIDIAN) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (initialRule == null) "Neue Regel" else "Regel bearbeiten") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                    }
+                },
+                actions = {
+                    TextButton(
+                        enabled = canSave,
+                        shape = LocalMonolithButtonShape.current,
+                        onClick = {
+                            val remoteType = if (remotePath.startsWith("smb://")) {
+                                LocationType.SMB
+                            } else {
+                                LocationType.GOOGLE_DRIVE
+                            }
+                            val effectiveName = name.trim().ifBlank {
+                                File(localPath).name.ifBlank { "Synchronisation" }
+                            }
+                            onSave(
+                                SyncRule(
+                                    id = initialRule?.id ?: UUID.randomUUID().toString(),
+                                    name = effectiveName,
+                                    localPath = localPath.trim(),
+                                    remotePath = remotePath.trim(),
+                                    remoteLocationType = remoteType,
+                                    direction = direction,
+                                    conflictStrategy = conflictStrategy,
+                                    deleteMissing = if (isOneWay && deleteSourceAfterSync) false else deleteMissing,
+                                    deleteSourceAfterSync = if (isOneWay) deleteSourceAfterSync else false,
+                                    includeSubfolders = includeSubfolders,
+                                    ignoreHidden = ignoreHidden,
+                                    wifiOnly = wifiOnly,
+                                    scheduleInterval = scheduleInterval,
+                                    enabled = initialRule?.enabled ?: true,
+                                    lastSyncMs = initialRule?.lastSyncMs ?: 0L,
+                                    lastResultSummary = initialRule?.lastResultSummary.orEmpty(),
+                                    lastError = initialRule?.lastError.orEmpty(),
+                                ),
+                            )
+                        },
+                    ) {
+                        Text("Speichern")
+                    }
+                },
             )
         },
-    ) {
+    ) { padding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Name") },
-                placeholder = { Text("z. B. Kamera-Backup") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Lokaler Ordner", style = MaterialTheme.typography.labelLarge)
-                OutlinedButton(
-                    shape = LocalMonolithButtonShape.current,
+            // Abschnitt 1: Ordner & Name
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Ordner",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    placeholder = { Text("z. B. Kamera-Backup") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SyncFolderPickerRow(
+                    title = "Lokaler Ordner",
+                    value = localDisplay.ifBlank { "Nicht ausgewählt" },
+                    isSet = isLocalValid,
                     onClick = {
                         onOpenPicker(
                             LocalPickerRequest(
@@ -769,27 +873,21 @@ private fun SyncRuleEditorDialog(
                                 initialDirectory = localPath.ifBlank { defaultRootDir },
                                 onConfirm = { picked ->
                                     val chosen = picked.firstOrNull().orEmpty()
-                                    if (chosen.isNotBlank() && !chosen.startsWith("gdrive://") && !chosen.startsWith("smb://")) {
+                                    if (chosen.isNotBlank() &&
+                                        !chosen.startsWith("gdrive://") &&
+                                        !chosen.startsWith("smb://")
+                                    ) {
                                         localPath = chosen
                                     }
                                 },
                             ),
                         )
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = localPath.ifBlank { "Ordner auswählen" },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Cloud- oder SMB-Ordner", style = MaterialTheme.typography.labelLarge)
-                OutlinedButton(
-                    shape = LocalMonolithButtonShape.current,
+                )
+                SyncFolderPickerRow(
+                    title = "Cloud- oder SMB-Ordner",
+                    value = remoteDisplay.ifBlank { "Nicht ausgewählt" },
+                    isSet = isRemoteValid,
                     onClick = {
                         onOpenPicker(
                             LocalPickerRequest(
@@ -805,19 +903,19 @@ private fun SyncRuleEditorDialog(
                             ),
                         )
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = remotePath.ifBlank { "Google Drive oder SMB wählen" },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Richtung", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Abschnitt 2: Richtung & Verhalten
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Richtung",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SyncDirection.entries.forEach { entry ->
                         MonolithFilterChip(
                             selected = direction == entry,
@@ -840,60 +938,39 @@ private fun SyncRuleEditorDialog(
                         )
                     }
                 }
-            }
 
-            if (isOneWay) {
-                SyncToggleRow(
-                    title = "Quelle nach Übertragung löschen",
-                    subtitle = "Löscht übertragene Quelldateien erst nach erfolgreicher Prüfung, wie beim Verschieben.",
-                    checked = deleteSourceAfterSync,
-                    onCheckedChange = { checked ->
-                        deleteSourceAfterSync = checked
-                        if (checked) {
-                            deleteMissing = false
-                        }
-                    },
-                )
-            }
+                if (isOneWay) {
+                    SyncToggleRow(
+                        title = "Nach Übertragung löschen",
+                        subtitle = "Verschiebt Dateien, statt sie zu kopieren. Gelöscht wird erst nach geprüfter Übertragung.",
+                        checked = deleteSourceAfterSync,
+                        onCheckedChange = { checked ->
+                            deleteSourceAfterSync = checked
+                            if (checked) deleteMissing = false
+                        },
+                    )
+                }
 
-            SyncToggleRow(
-                title = "Fehlende Dateien im Ziel löschen",
-                subtitle = if (isOneWay && deleteSourceAfterSync) {
-                    "Deaktiviert, solange „Quelle nach Übertragung löschen“ aktiv ist."
-                } else {
-                    "Entfernt Dateien, die im Quellordner nicht mehr vorhanden sind."
-                },
-                checked = deleteMissing && !(isOneWay && deleteSourceAfterSync),
-                enabled = !(isOneWay && deleteSourceAfterSync),
-                onCheckedChange = { deleteMissing = it },
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Konfliktlösung", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SyncConflictStrategy.entries.forEach { strategy ->
-                        MonolithFilterChip(
-                            selected = conflictStrategy == strategy,
-                            shape = LocalMonolithButtonShape.current,
-                            onClick = { conflictStrategy = strategy },
-                            label = {
-                                Text(
-                                    when (strategy) {
-                                        SyncConflictStrategy.NEWEST_WINS -> "Neuere gewinnt"
-                                        SyncConflictStrategy.LOCAL_WINS -> "Lokal gewinnt"
-                                        SyncConflictStrategy.REMOTE_WINS -> "Ziel gewinnt"
-                                        SyncConflictStrategy.SKIP -> "Überspringen"
-                                    },
-                                )
-                            },
-                        )
-                    }
+                if (!(isOneWay && deleteSourceAfterSync)) {
+                    SyncToggleRow(
+                        title = "Fehlende Dateien löschen",
+                        subtitle = "Entfernt Dateien im Ziel, wenn sie in der Quelle fehlen.",
+                        checked = deleteMissing,
+                        onCheckedChange = { deleteMissing = it },
+                    )
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Zeitplan", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Abschnitt 3: Zeitplan
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Zeitplan",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SyncScheduleInterval.entries.forEach { interval ->
                         MonolithFilterChip(
                             selected = scheduleInterval == interval,
@@ -903,23 +980,131 @@ private fun SyncRuleEditorDialog(
                         )
                     }
                 }
+                if (scheduleInterval != SyncScheduleInterval.MANUAL) {
+                    SyncToggleRow(
+                        title = "Nur im WLAN",
+                        subtitle = "Pausiert automatische Läufe bei mobilen Daten.",
+                        checked = wifiOnly,
+                        onCheckedChange = { wifiOnly = it },
+                    )
+                }
             }
 
-            SyncToggleRow(
-                title = "Nur im WLAN",
-                subtitle = "Automatische Synchronisation pausiert bei mobilen Daten.",
-                checked = wifiOnly,
-                onCheckedChange = { wifiOnly = it },
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Abschnitt 4: Erweitert (einklappbar)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAdvanced = !showAdvanced }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Erweiterte Optionen",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        imageVector = if (showAdvanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (showAdvanced) "Einklappen" else "Ausklappen",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Konfliktlösung", style = MaterialTheme.typography.bodyMedium)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                SyncConflictStrategy.entries.forEach { strategy ->
+                                    MonolithFilterChip(
+                                        selected = conflictStrategy == strategy,
+                                        shape = LocalMonolithButtonShape.current,
+                                        onClick = { conflictStrategy = strategy },
+                                        label = {
+                                            Text(
+                                                when (strategy) {
+                                                    SyncConflictStrategy.NEWEST_WINS -> "Neuere gewinnt"
+                                                    SyncConflictStrategy.LOCAL_WINS -> "Lokal gewinnt"
+                                                    SyncConflictStrategy.REMOTE_WINS -> "Ziel gewinnt"
+                                                    SyncConflictStrategy.SKIP -> "Überspringen"
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        SyncToggleRow(
+                            title = "Unterordner einschließen",
+                            checked = includeSubfolders,
+                            onCheckedChange = { includeSubfolders = it },
+                        )
+                        SyncToggleRow(
+                            title = "Versteckte Dateien ignorieren",
+                            checked = ignoreHidden,
+                            onCheckedChange = { ignoreHidden = it },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SyncFolderPickerRow(
+    title: String,
+    value: String,
+    isSet: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.FolderOpen,
+                contentDescription = null,
+                tint = if (isSet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SyncToggleRow(
-                title = "Unterordner einschließen",
-                checked = includeSubfolders,
-                onCheckedChange = { includeSubfolders = it },
-            )
-            SyncToggleRow(
-                title = "Versteckte Dateien ignorieren",
-                checked = ignoreHidden,
-                onCheckedChange = { ignoreHidden = it },
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "Wählen",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -931,7 +1116,6 @@ private fun SyncToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
-    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -941,8 +1125,7 @@ private fun SyncToggleRow(
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -954,10 +1137,45 @@ private fun SyncToggleRow(
         }
         MonolithSwitch(
             checked = checked,
-            enabled = enabled,
             onCheckedChange = onCheckedChange,
         )
     }
+}
+
+private fun formatLocalDisplay(path: String, defaultRootDir: String): String {
+    val cleanRoot = defaultRootDir.trimEnd('/')
+    return when {
+        path == cleanRoot -> "Intern"
+        path.startsWith("$cleanRoot/") -> "Intern/" + path.removePrefix("$cleanRoot/")
+        else -> path
+    }
+}
+
+private fun formatRemoteFallback(context: Context, remotePath: String): String {
+    return when {
+        remotePath == "gdrive://root" -> "Google Drive"
+        remotePath.startsWith("gdrive://") -> "Google Drive"
+        remotePath.startsWith("smb://") -> {
+            val parsed = SmbPathParser.parse(remotePath) ?: return "SMB"
+            val server = SmbConnectionStore.getServer(context, parsed.serverId)?.effectiveDisplayName() ?: "SMB"
+            val parts = listOfNotNull(server, parsed.share, parsed.relativePath.takeIf { it.isNotBlank() })
+            parts.joinToString("/")
+        }
+        else -> remotePath
+    }
+}
+
+private suspend fun resolveRemoteDisplayName(context: Context, remotePath: String): String {
+    if (remotePath == "gdrive://root") return "Google Drive"
+    if (remotePath.startsWith("gdrive://")) {
+        val node = runCatching { GoogleDriveVfsProvider(context.applicationContext).stat(remotePath) }.getOrNull()
+        return if (node != null && node.name.isNotBlank()) {
+            "Drive/${node.name}"
+        } else {
+            "Google Drive"
+        }
+    }
+    return formatRemoteFallback(context, remotePath)
 }
 
 private fun scheduleLabel(interval: SyncScheduleInterval): String = when (interval) {
