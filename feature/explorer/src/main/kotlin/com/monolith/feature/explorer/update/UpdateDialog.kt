@@ -22,7 +22,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.monolith.core.common.AppUpdateManager
 import com.monolith.core.common.AppUpdateRelease
 import com.monolith.core.common.UpdateDownloadProgress
 import com.monolith.core.ui.components.MonolithDialog
-import com.monolith.core.ui.theme.LocalMonolithButtonShape
+import com.monolith.feature.explorer.ai.MarkdownText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -50,7 +50,6 @@ fun UpdateAvailableDialog(
     release: AppUpdateRelease,
     currentVersion: String,
     onDismiss: () -> Unit,
-    onSkipVersion: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,13 +165,13 @@ fun UpdateAvailableDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
+                    MarkdownText(
                         text = release.releaseNotes,
-                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
                     )
                 }
             }
@@ -223,18 +222,6 @@ fun UpdateAvailableDialog(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-
-            if (!isDownloading && downloadedFile == null) {
-                TextButton(
-                    shape = LocalMonolithButtonShape.current,
-                    onClick = {
-                        onSkipVersion(release.versionName)
-                        onDismiss()
-                    },
-                ) {
-                    Text("Version überspringen")
-                }
-            }
         }
     }
 }
@@ -252,8 +239,9 @@ fun UpdateAvailableBanner(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .zIndex(20f)
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Surface(

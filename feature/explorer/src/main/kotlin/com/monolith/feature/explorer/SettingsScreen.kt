@@ -77,6 +77,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onUpdateFound: (AppUpdateRelease) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -649,11 +650,9 @@ fun SettingsScreen(
                             scope.launch {
                                 val result = AppUpdateManager.checkForUpdate(context, versionName)
                                 isCheckingUpdate = false
-                                AppSettingsStore.update {
-                                    it.copy(lastUpdateCheckMs = System.currentTimeMillis())
-                                }
                                 when (result) {
                                     is AppUpdateCheckResult.UpdateAvailable -> {
+                                        onUpdateFound(result.release)
                                         availableUpdate = result.release
                                     }
                                     is AppUpdateCheckResult.UpToDate -> {
@@ -705,9 +704,6 @@ fun SettingsScreen(
                     release = release,
                     currentVersion = versionName,
                     onDismiss = { availableUpdate = null },
-                    onSkipVersion = { version ->
-                        AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
-                    },
                 )
             }
         }

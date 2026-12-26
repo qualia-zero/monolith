@@ -161,16 +161,9 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 val settingsNow = AppSettingsStore.settings.value
-                val now = System.currentTimeMillis()
-                val isDue = now - settingsNow.lastUpdateCheckMs >= AppUpdateManager.AUTO_CHECK_INTERVAL_MS
-                if (settingsNow.autoCheckUpdates && isDue) {
+                if (settingsNow.autoCheckUpdates) {
                     val result = AppUpdateManager.checkForUpdate(applicationContext, currentVersionName)
-                    if (result !is AppUpdateCheckResult.Failed) {
-                        AppSettingsStore.update { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
-                    }
-                    if (result is AppUpdateCheckResult.UpdateAvailable &&
-                        result.release.versionName != settingsNow.ignoredUpdateVersion
-                    ) {
+                    if (result is AppUpdateCheckResult.UpdateAvailable) {
                         availableAppUpdate = result.release
                     }
                 }
@@ -521,6 +514,9 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             onBack = {
                                 activeDestination = settingsReturnDestination
+                            },
+                            onUpdateFound = { release ->
+                                availableAppUpdate = release
                             },
                         )
                     }
@@ -987,11 +983,6 @@ class MainActivity : ComponentActivity() {
                             release = release,
                             currentVersion = currentVersionName,
                             onDismiss = { showUpdateDialog = false },
-                            onSkipVersion = { version ->
-                                AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
-                                showUpdateDialog = false
-                                availableAppUpdate = null
-                            },
                         )
                     } else {
                         UpdateAvailableBanner(
