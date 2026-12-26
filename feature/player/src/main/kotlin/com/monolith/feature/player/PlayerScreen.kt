@@ -555,9 +555,9 @@ private fun SeekBarRow(
     val primaryColor = MaterialTheme.colorScheme.primary
     val activeTrackColor = if (safeDuration > 0L) primaryColor else primaryColor.copy(alpha = 0.4f)
     val bufferedTrackColor = if (isDarkSurface) {
-        lerp(primaryColor, Color.Black, 0.48f)
+        lerp(primaryColor, Color.Black, 0.28f)
     } else {
-        lerp(primaryColor, Color.White, 0.58f)
+        lerp(primaryColor, Color.White, 0.50f)
     }
     val unbufferedTrackColor = if (isDarkSurface) {
         Color.White.copy(alpha = 0.22f)
@@ -581,29 +581,28 @@ private fun SeekBarRow(
             },
             enabled = safeDuration > 0L,
             colors = SliderDefaults.colors(
-                thumbColor = activeTrackColor,
-                activeTrackColor = activeTrackColor,
-                inactiveTrackColor = unbufferedTrackColor,
+                thumbColor = Color.Transparent,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+                disabledThumbColor = Color.Transparent,
+                disabledActiveTrackColor = Color.Transparent,
+                disabledInactiveTrackColor = Color.Transparent,
             ),
             thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(thumbSize)
-                        .clip(CircleShape)
-                        .background(activeTrackColor),
-                )
+                // Invisible anchor so track Canvas draws track and thumb with identical centerY.
+                Spacer(modifier = Modifier.size(width = 1.dp, height = 24.dp))
             },
             track = {
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(20.dp),
+                        .height(24.dp),
                 ) {
                     val trackHeightPx = 4.dp.toPx()
+                    val thumbRadiusPx = thumbSize.toPx() / 2f
                     val centerY = size.height / 2f
-                    val radiusPx = trackHeightPx / 2f
-                    val startX = radiusPx
-                    val endX = (size.width - radiusPx).coerceAtLeast(startX)
+                    val startX = thumbRadiusPx
+                    val endX = (size.width - thumbRadiusPx).coerceAtLeast(startX)
                     val span = endX - startX
 
                     // Base unbuffered track
@@ -628,8 +627,8 @@ private fun SeekBarRow(
                     }
 
                     // Active playback track
+                    val activeEndX = startX + span * currentFraction.coerceIn(0f, 1f)
                     if (currentFraction > 0f && span > 0f) {
-                        val activeEndX = startX + span * currentFraction.coerceIn(0f, 1f)
                         drawLine(
                             color = activeTrackColor,
                             start = Offset(startX, centerY),
@@ -638,6 +637,13 @@ private fun SeekBarRow(
                             cap = StrokeCap.Round,
                         )
                     }
+
+                    // Circular thumb centered exactly on the track
+                    drawCircle(
+                        color = activeTrackColor,
+                        radius = thumbRadiusPx,
+                        center = Offset(activeEndX, centerY),
+                    )
                 }
             },
         )
@@ -647,12 +653,20 @@ private fun SeekBarRow(
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = formatDuration(displayPosMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = timeTextColor,
             )
+            if (showBufferIndicator && !isDragging && cacheDurationSec >= 1.0) {
+                Text(
+                    text = "Vorgeladen: ${formatDuration((cacheDurationSec * 1000.0).toLong())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = timeTextColor.copy(alpha = 0.72f),
+                )
+            }
             Text(
                 text = formatDuration(safeDuration),
                 style = MaterialTheme.typography.labelSmall,
