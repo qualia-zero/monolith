@@ -75,6 +75,7 @@ import com.monolith.feature.explorer.downloader.MediaDownloadService
 import com.monolith.feature.explorer.rememberExplorerNavigationState
 import com.monolith.feature.explorer.storage.StorageAnalysisScreen
 import com.monolith.feature.explorer.sync.SyncScreen
+import com.monolith.feature.explorer.update.UpdateAvailableBanner
 import com.monolith.feature.explorer.update.UpdateAvailableDialog
 import com.monolith.feature.player.PlayerActivity
 import com.monolith.feature.viewers.ImageViewerActivity
@@ -155,6 +156,7 @@ class MainActivity : ComponentActivity() {
             var focusedTransferTaskId by remember { mutableStateOf<Long?>(null) }
             var showTransferOverlay by remember { mutableStateOf(false) }
             var availableAppUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
+            var showUpdateDialog by remember { mutableStateOf(false) }
             val currentVersionName = remember { AppUpdateManager.getCurrentVersionName(applicationContext) }
 
             LaunchedEffect(Unit) {
@@ -980,14 +982,24 @@ class MainActivity : ComponentActivity() {
                 }
 
                 availableAppUpdate?.let { release ->
-                    UpdateAvailableDialog(
-                        release = release,
-                        currentVersion = currentVersionName,
-                        onDismiss = { availableAppUpdate = null },
-                        onSkipVersion = { version ->
-                            AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
-                        },
-                    )
+                    if (showUpdateDialog) {
+                        UpdateAvailableDialog(
+                            release = release,
+                            currentVersion = currentVersionName,
+                            onDismiss = { showUpdateDialog = false },
+                            onSkipVersion = { version ->
+                                AppSettingsStore.update { it.copy(ignoredUpdateVersion = version) }
+                                showUpdateDialog = false
+                                availableAppUpdate = null
+                            },
+                        )
+                    } else {
+                        UpdateAvailableBanner(
+                            release = release,
+                            onOpenDetails = { showUpdateDialog = true },
+                            onDismiss = { availableAppUpdate = null },
+                        )
+                    }
                 }
 
                 if (showTransferOverlay) {

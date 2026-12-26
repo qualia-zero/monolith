@@ -38,9 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -633,45 +630,17 @@ fun SettingsScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Über Monolith",
+                    text = "Updates",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Text(
-                    text = "Version $versionName (Build $versionCode)",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = context.packageName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 HapticToggleRow(
-                    title = "Automatisch nach Updates suchen",
-                    subtitle = "Prüft beim Start einmal täglich auf neue Releases.",
+                    title = "Automatisch suchen",
                     checked = appSettings.autoCheckUpdates,
                     onCheckedChange = { enabled ->
                         AppSettingsStore.update { it.copy(autoCheckUpdates = enabled) }
                     },
                 )
-                if (appSettings.lastUpdateCheckMs > 0L) {
-                    val formatted = remember(appSettings.lastUpdateCheckMs) {
-                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.GERMAN)
-                            .format(Date(appSettings.lastUpdateCheckMs))
-                    }
-                    Text(
-                        text = "Zuletzt geprüft: $formatted.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!updateStatusMessage.isNullOrBlank()) {
-                    Text(
-                        text = updateStatusMessage!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
                 OutlinedButton(
                     onClick = {
                         if (!isCheckingUpdate) {
@@ -701,8 +670,34 @@ fun SettingsScreen(
                     shape = LocalMonolithButtonShape.current,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (isCheckingUpdate) "Suche nach Updates…" else "Nach Updates suchen")
+                    Text(if (isCheckingUpdate) "Suche…" else "Nach Updates suchen")
                 }
+                if (!updateStatusMessage.isNullOrBlank()) {
+                    Text(
+                        text = updateStatusMessage!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 0.5.dp)
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Über Monolith",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "Version $versionName (Build $versionCode)",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = context.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             availableUpdate?.let { release ->
