@@ -3,6 +3,7 @@ package com.monolith.feature.explorer
 import android.app.Activity
 import android.content.Intent
 import android.os.Environment
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1504,6 +1505,33 @@ fun ExplorerScreen(
                 },
             ),
         )
+        if (activeLocation == LocationType.LOCAL && activeExternalVolume != null) {
+            add(
+                CornerMenuItem(
+                    id = "eject_external",
+                    label = "Auswerfen",
+                    subtitle = "(${activeExternalVolume.name})",
+                    onClick = {
+                        val opened = runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        }.isSuccess
+                        if (!opened) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
+                                )
+                            }
+                        }
+                    },
+                ),
+            )
+        }
         if (activeLocation == LocationType.GOOGLE_DRIVE && signedInEmail != null) {
             add(
                 CornerMenuItem(
