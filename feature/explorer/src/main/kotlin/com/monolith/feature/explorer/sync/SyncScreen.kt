@@ -270,17 +270,6 @@ fun SyncScreen(
                     },
                 )
             },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        editingRule = null
-                        showEditorScreen = true
-                    },
-                    shape = LocalMonolithButtonShape.current,
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Neue Regel")
-                }
-            },
         ) { padding ->
             if (rules.isEmpty()) {
                 Column(
@@ -347,7 +336,6 @@ fun SyncScreen(
                             onDelete = { deleteConfirmRule = rule },
                         )
                     }
-                    item { Spacer(modifier = Modifier.size(72.dp)) }
                 }
             }
         }
