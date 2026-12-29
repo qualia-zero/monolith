@@ -6,6 +6,7 @@ import com.monolith.core.model.VfsNode
 import kotlinx.coroutines.runBlocking
 import java.io.BufferedInputStream
 import java.io.BufferedReader
+import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -70,6 +71,12 @@ object GoogleDriveStreamProxy {
     internal const val MAX_PARALLEL_CHUNKS = 4
     private const val SINGLE_REQUEST_THRESHOLD_BYTES = 512L * 1024L
     private const val MAX_CHUNK_RETRIES = 2
+    private const val CHUNK_CACHE_DIR_NAME = "gdrive_stream_cache"
+    private const val MIN_FREE_DISK_BYTES = 256L * 1024L * 1024L
+    private const val STALE_FILE_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+    private val chunkCacheCleanupLock = Any()
+    @Volatile
+    private var lastCleanupFileId: String? = null
 
     /**
      * Optional provider returning the user's preload budget in bytes:
@@ -373,6 +380,55 @@ object GoogleDriveStreamProxy {
         }
     }
 
+    private fun chunkCacheDir(ctx: Context, fileId: String): File {
+        val safeId = fileId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(File(ctx.applicationContext.cacheDir, CHUNK_CACHE_DIR_NAME), safeId)
+    }
+
+    private fun chunkCacheFile(ctx: Context, fileId: String, chunkStart: Long, chunkEnd: Long): File =
+        File(chunkCacheDir(ctx, fileId), "${chunkStart}_${chunkEnd}.bin")
+
+    private fun cleanupStaleFileCaches(ctx: Context, activeFileId: String) {
+        if (lastCleanupFileId == activeFileId) return
+        synchronized(chunkCacheCleanupLock) {
+            if (lastCleanupFileId == activeFileId) return
+            lastCleanupFileId = activeFileId
+            val root = File(ctx.applicationContext.cacheDir, CHUNK_CACHE_DIR_NAME)
+            val safeActive = activeFileId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val now = System.currentTimeMillis()
+            root.listFiles()?.forEach { dir ->
+                if (dir.isDirectory && dir.name != safeActive && now - dir.lastModified() > STALE_FILE_CACHE_TTL_MS) {
+                    runCatching { dir.deleteRecursively() }
+                }
+            }
+        }
+    }
+
+    private fun readCachedChunk(ctx: Context, fileId: String, chunkStart: Long, chunkEnd: Long, expectedLength: Int): ByteArray? {
+        return runCatching {
+            val file = chunkCacheFile(ctx, fileId, chunkStart, chunkEnd)
+            if (!file.isFile || file.length() != expectedLength.toLong()) return null
+            file.readBytes()
+        }.getOrNull()
+    }
+
+    private fun writeCachedChunk(ctx: Context, fileId: String, chunkStart: Long, chunkEnd: Long, data: ByteArray) {
+        val budget = maxPrefetchBytesProvider?.invoke() ?: Long.MAX_VALUE
+        if (budget <= 0L) return
+        runCatching {
+            val dir = chunkCacheDir(ctx, fileId)
+            if (!dir.exists() && !dir.mkdirs()) return
+            if (dir.usableSpace < MIN_FREE_DISK_BYTES + data.size.toLong()) return
+            val target = File(dir, "${chunkStart}_${chunkEnd}.bin")
+            val tmp = File(dir, "${target.name}.${Thread.currentThread().id}.tmp")
+            tmp.writeBytes(data)
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+            }
+            dir.setLastModified(System.currentTimeMillis())
+        }
+    }
+
     private fun fetchChunkBytes(
         ctx: Context,
         fileId: String,
@@ -383,6 +439,8 @@ object GoogleDriveStreamProxy {
         activeConnections: MutableSet<HttpURLConnection>,
     ): ByteArray {
         val expectedLength = (chunkEnd - chunkStart + 1L).toInt()
+        cleanupStaleFileCaches(ctx, fileId)
+        readCachedChunk(ctx, fileId, chunkStart, chunkEnd, expectedLength)?.let { return it }
         var lastError: IOException? = null
         val requiresPartial = chunkStart > 0L || chunkEnd < totalSize - 1L
 
@@ -412,6 +470,7 @@ object GoogleDriveStreamProxy {
                         }
                         filled += read
                     }
+                    writeCachedChunk(ctx, fileId, chunkStart, chunkEnd, data)
                     return data
                 }
             } catch (e: IOException) {

@@ -213,17 +213,16 @@ object ThumbnailEngine {
                         }
                     }
                     isDriveFile -> {
-                        if (effectiveThumbnailUrl == null) {
-                            effectiveThumbnailUrl = fetchDriveThumbnailLink(normalizedPath)?.also {
-                                knownThumbnailUrls[normalizedPath] = it
-                            }
+                        val loaded = loadDriveThumbnailWithFallback(
+                            normalizedPath = normalizedPath,
+                            initialThumbnailUrl = effectiveThumbnailUrl,
+                            category = category,
+                            targetPx = targetPx,
+                        )
+                        if (loaded == null) {
+                            MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item thumbnail unavailable: $normalizedPath (category=$category)")
                         }
-                        if (effectiveThumbnailUrl.isNullOrBlank()) {
-                            MonolithDiagnostics.logWarn("ThumbnailEngine", "Cloud item has no thumbnailUrl: $normalizedPath (category=$category)")
-                            null
-                        } else {
-                            decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
-                        }
+                        loaded
                     }
                     !effectiveThumbnailUrl.isNullOrBlank() -> decodeRemoteThumbnail(upgradeDriveThumbnailUrl(effectiveThumbnailUrl, targetPx))
                     else -> when (category) {
@@ -336,10 +335,65 @@ object ThumbnailEngine {
         }
     }
 
-    private fun decodeRemoteImageSampled(urlString: String, targetPx: Int): Bitmap? {
+    private suspend fun loadDriveThumbnailWithFallback(
+        normalizedPath: String,
+        initialThumbnailUrl: String?,
+        category: FileCategory,
+        targetPx: Int,
+    ): Bitmap? {
+        val triedUrls = LinkedHashSet<String>()
+        suspend fun tryThumbnailUrl(rawUrl: String?): Bitmap? {
+            if (rawUrl.isNullOrBlank()) return null
+            val upgraded = upgradeDriveThumbnailUrl(rawUrl, targetPx)
+            if (triedUrls.add(upgraded)) {
+                decodeRemoteThumbnail(upgraded)?.let { return it }
+            }
+            if (rawUrl != upgraded && triedUrls.add(rawUrl)) {
+                decodeRemoteThumbnail(rawUrl)?.let { return it }
+            }
+            return null
+        }
+
+        tryThumbnailUrl(initialThumbnailUrl)?.let { return it }
+
+        val refreshedUrl = fetchDriveThumbnailLink(normalizedPath)
+        if (!refreshedUrl.isNullOrBlank()) {
+            knownThumbnailUrls[normalizedPath] = refreshedUrl
+            tryThumbnailUrl(refreshedUrl)?.let { return it }
+        }
+
+        if (category == FileCategory.IMAGE) {
+            return remoteExtractSemaphore.withPermit {
+                decodeDriveImageFallback(normalizedPath, targetPx)
+            }
+        }
+        return null
+    }
+
+    private fun decodeDriveImageFallback(
+        gdrivePath: String,
+        targetPx: Int,
+    ): Bitmap? {
+        val fileId = gdrivePath.removePrefix("gdrive://").trim()
+        if (fileId.isEmpty()) return null
+        val token = cloudTokenProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return null
+        val encodedId = URLEncoder.encode(fileId, Charsets.UTF_8.name())
+        val downloadUrl = "$DRIVE_FILES_URL_PREFIX$encodedId?alt=media"
+        return decodeRemoteImageSampled(downloadUrl, targetPx, bearerToken = token)
+    }
+
+    private fun decodeRemoteImageSampled(
+        urlString: String,
+        targetPx: Int,
+        bearerToken: String? = null,
+    ): Bitmap? {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5_000
             readTimeout = 15_000
+            instanceFollowRedirects = true
+            if (!bearerToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
         }
         return try {
             val code = conn.responseCode

@@ -189,6 +189,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         }
 
         val inBackground = _uiState.value.isBackground
+        val settings = PlayerSettingsStore.settings.value
+        applyPreloadOptions(settings.preloadEnabled, settings.preloadLimitMb, useSetOption = true)
         MPVLib.setPropertyString("vid", if (isVideo && !inBackground) "auto" else "no")
 
         if (startPosMs > 0L) {
