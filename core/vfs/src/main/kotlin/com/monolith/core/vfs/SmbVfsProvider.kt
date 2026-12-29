@@ -2,6 +2,7 @@ package com.monolith.core.vfs
 
 import android.content.Context
 import com.monolith.core.common.MimeNormalizer
+import com.monolith.core.common.MonolithCachePaths
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.VfsNode
@@ -49,7 +50,7 @@ class SmbVfsProvider(
     override val locationType: LocationType = LocationType.SMB
 
     private val cacheDir by lazy {
-        File(context.applicationContext.cacheDir, "smb_dir_cache").apply { mkdirs() }
+        MonolithCachePaths.smbStructureDir(context).apply { mkdirs() }
     }
 
     fun hasCachedList(path: String, showHidden: Boolean): Boolean {

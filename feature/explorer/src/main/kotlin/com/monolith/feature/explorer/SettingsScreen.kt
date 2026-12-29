@@ -52,6 +52,9 @@ import com.monolith.core.common.AppUpdateRelease
 import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.FolderHiddenPrefsStore
+import com.monolith.core.common.MonolithCachePaths
+import com.monolith.core.vfs.GoogleDriveVfsProvider
+import com.monolith.core.vfs.SmbVfsProvider
 import com.monolith.core.media.MpvEngine
 import com.monolith.core.media.PlaybackHistoryStore
 import com.monolith.core.media.PlayerSettingsStore
@@ -323,11 +326,8 @@ fun SettingsScreen(
             val cachedBytes by produceState(initialValue = 0L, cacheRefreshTick) {
                 value = withContext(Dispatchers.IO) {
                     val shareDir = File(context.cacheDir, "shared_drive")
-                    val driveDir = File(context.cacheDir, "gdrive_dir_cache")
-                    val smbDir = File(context.cacheDir, "smb_dir_cache")
                     val smbPreviewDir = File(context.cacheDir, "smb_preview")
-                    folderSizeBytes(shareDir) + folderSizeBytes(driveDir) +
-                        folderSizeBytes(smbDir) + folderSizeBytes(smbPreviewDir)
+                    folderSizeBytes(shareDir) + folderSizeBytes(smbPreviewDir)
                 }
             }
 
@@ -338,7 +338,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Heruntergeladene Cloud-Dateien und Cloud-Ordnerlisten (${formatCacheSize(cachedBytes)}).",
+                    text = "Heruntergeladene Cloud-Dateien (${formatCacheSize(cachedBytes)}).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -363,15 +363,13 @@ fun SettingsScreen(
                         showClearDownloadsConfirm = false
                         scope.launch(Dispatchers.IO) {
                             File(context.cacheDir, "shared_drive").deleteRecursively()
-                            File(context.cacheDir, "gdrive_dir_cache").deleteRecursively()
-                            File(context.cacheDir, "smb_dir_cache").deleteRecursively()
                             File(context.cacheDir, "smb_preview").deleteRecursively()
                             cacheRefreshTick++
                         }
                     },
                 ) {
                     Text(
-                        "Alle lokal heruntergeladenen Cloud-Dateien und zwischengespeicherten Ordnerlisten (${formatCacheSize(cachedBytes)}) werden gelöscht. Dateien in Google Drive bleiben erhalten.",
+                        "Alle lokal heruntergeladenen Cloud-Dateien (${formatCacheSize(cachedBytes)}) werden gelöscht. Dateien in Google Drive bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -379,51 +377,55 @@ fun SettingsScreen(
 
             HorizontalDivider(thickness = 0.5.dp)
 
-            var thumbRefreshTick by remember { mutableIntStateOf(0) }
-            var showResetThumbsConfirm by remember { mutableStateOf(false) }
-            val thumbBytes by produceState(initialValue = 0L, thumbRefreshTick) {
+            var appCacheRefreshTick by remember { mutableIntStateOf(0) }
+            var showClearCacheConfirm by remember { mutableStateOf(false) }
+            val appCacheBytes by produceState(initialValue = 0L, appCacheRefreshTick) {
                 value = withContext(Dispatchers.IO) {
-                    ThumbnailEngine.diskCacheSizeBytes(context)
+                    MonolithCachePaths.totalSizeBytes(context)
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Thumbnails",
+                    text = "Cache",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Zwischengespeicherte Vorschaubilder (${formatCacheSize(thumbBytes)}).",
+                    text = "Zwischengespeicherte Vorschaubilder, Ordnerstrukturen und Aufnahmedaten (${formatCacheSize(appCacheBytes)}).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(
-                    onClick = { showResetThumbsConfirm = true },
+                    onClick = { showClearCacheConfirm = true },
                     shape = LocalMonolithButtonShape.current,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Thumbnails zurücksetzen")
+                    Text("Cache leeren")
                 }
             }
 
-            if (showResetThumbsConfirm) {
+            if (showClearCacheConfirm) {
                 MonolithDialog(
-                    onDismissRequest = { showResetThumbsConfirm = false },
-                    title = "Thumbnails zurücksetzen",
+                    onDismissRequest = { showClearCacheConfirm = false },
+                    title = "Cache leeren",
                     dismissLabel = "Abbrechen",
-                    onDismissClick = { showResetThumbsConfirm = false },
-                    confirmLabel = "Zurücksetzen",
+                    onDismissClick = { showClearCacheConfirm = false },
+                    confirmLabel = "Leeren",
                     onConfirmClick = {
-                        showResetThumbsConfirm = false
+                        showClearCacheConfirm = false
                         scope.launch(Dispatchers.IO) {
                             ThumbnailEngine.clearAllCaches(context)
-                            thumbRefreshTick++
+                            GoogleDriveVfsProvider(context).invalidateCache(null)
+                            SmbVfsProvider(context).invalidateCache(null)
+                            CaptureDateExtractor.clearCache(context)
+                            MonolithCachePaths.clearAll(context)
+                            appCacheRefreshTick++
                         }
                     },
                 ) {
                     Text(
-                        "Alle zwischengespeicherten Vorschaubilder (${formatCacheSize(thumbBytes)}) werden gelöscht und bei Bedarf neu erstellt.",
+                        "Alle zwischengespeicherten Vorschaubilder, Ordnerstrukturen und Aufnahmedaten (${formatCacheSize(appCacheBytes)}) werden gelöscht und bei Bedarf neu geladen. Downloads und Nutzungsverlauf bleiben erhalten.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

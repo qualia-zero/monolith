@@ -3,6 +3,7 @@ package com.monolith.feature.explorer
 import android.content.Context
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
+import com.monolith.core.common.MonolithCachePaths
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.VfsNode
@@ -24,7 +25,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal object CaptureDateExtractor {
     private const val MAX_REMOTE_HEADER_BYTES = 256 * 1024
-    private const val CACHE_FILE_NAME = "capture_date_cache.json"
     private val EXIF_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
     private val VIDEO_COMPACT_UTC_MS: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSSX")
     private val VIDEO_COMPACT_UTC: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssX")
@@ -46,7 +46,7 @@ internal object CaptureDateExtractor {
         if (loadedFromDisk) return
         synchronized(diskLock) {
             if (loadedFromDisk) return
-            val file = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+            val file = MonolithCachePaths.captureDateFile(context)
             if (file.isFile) {
                 runCatching {
                     val obj = JSONObject(file.readText(Charsets.UTF_8))
@@ -66,14 +66,24 @@ internal object CaptureDateExtractor {
             runCatching {
                 val obj = JSONObject()
                 cache.forEach { (key, value) -> obj.put(key, value) }
-                val target = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
-                val temp = File(context.applicationContext.filesDir, "$CACHE_FILE_NAME.tmp")
+                val target = MonolithCachePaths.captureDateFile(context)
+                target.parentFile?.mkdirs()
+                val temp = File(target.parentFile, "${target.name}.tmp")
                 temp.writeText(obj.toString(), Charsets.UTF_8)
                 if (!temp.renameTo(target)) {
                     temp.copyTo(target, overwrite = true)
                     temp.delete()
                 }
             }
+        }
+    }
+
+    fun clearCache(context: Context) {
+        synchronized(diskLock) {
+            cache.clear()
+            loadedFromDisk = true
+            runCatching { MonolithCachePaths.captureDateFile(context).delete() }
+            runCatching { File(context.applicationContext.filesDir, "capture_date_cache.json").delete() }
         }
     }
 

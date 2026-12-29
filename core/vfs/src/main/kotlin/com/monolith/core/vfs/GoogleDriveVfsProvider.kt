@@ -2,6 +2,7 @@ package com.monolith.core.vfs
 
 import android.content.Context
 import com.monolith.core.common.MimeNormalizer
+import com.monolith.core.common.MonolithCachePaths
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.VfsNode
@@ -40,7 +41,7 @@ class GoogleDriveVfsProvider(
     override val locationType: LocationType = LocationType.GOOGLE_DRIVE
 
     private val cacheDir by lazy {
-        File(context.applicationContext.cacheDir, "gdrive_dir_cache").apply { mkdirs() }
+        MonolithCachePaths.driveStructureDir(context).apply { mkdirs() }
     }
 
     fun extractId(path: String): String =

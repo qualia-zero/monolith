@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
+import com.monolith.core.common.MonolithCachePaths
 import com.monolith.core.common.MonolithDiagnostics
 import com.monolith.core.model.FileCategory
 import kotlinx.coroutines.CancellationException
@@ -258,7 +259,7 @@ object ThumbnailEngine {
         cachedThumbDir?.let { if (it.isDirectory) return it }
         return synchronized(this) {
             cachedThumbDir?.let { if (it.isDirectory) return@synchronized it }
-            File(context.applicationContext.cacheDir, "thumb_cache").apply {
+            MonolithCachePaths.thumbnailsDir(context).apply {
                 mkdirs()
                 cachedThumbDir = this
             }
@@ -875,7 +876,7 @@ object ThumbnailEngine {
      * Returns the total size in bytes of all files in the thumbnail disk cache directory.
      */
     fun diskCacheSizeBytes(context: Context): Long {
-        val dir = File(context.applicationContext.cacheDir, "thumb_cache")
+        val dir = MonolithCachePaths.thumbnailsDir(context)
         if (!dir.exists()) return 0L
         return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
@@ -889,6 +890,7 @@ object ThumbnailEngine {
         latestModifiedByPath.clear()
         pathLocks.clear()
         cachedThumbDir = null
+        MonolithCachePaths.thumbnailsDir(context).deleteRecursively()
         File(context.applicationContext.cacheDir, "thumb_cache").deleteRecursively()
     }
 }
