@@ -454,7 +454,13 @@ fun ExplorerScreen(
             if (requestId != loadRequestSeq) return@LaunchedEffect
             smbAuthErrorServerId = null
             nodes = withContext(Dispatchers.Default) {
-                sortVfsNodes(raw, sortBy, sortOrder) { path -> fileAccessHistory[path] ?: 0L }
+                sortVfsNodes(
+                    nodes = raw,
+                    sortBy = sortBy,
+                    sortOrder = sortOrder,
+                    dateTakenLookup = { CaptureDateExtractor.getCached(it) ?: it.dateTakenMs },
+                    lastOpenedLookup = { path -> fileAccessHistory[path] ?: 0L },
+                )
             }
             isLoading = false
         } catch (e: CancellationException) {
@@ -475,8 +481,30 @@ fun ExplorerScreen(
     LaunchedEffect(fileAccessHistory, sortBy, sortOrder) {
         if (sortBy == SortBy.LAST_OPENED && nodes.isNotEmpty()) {
             nodes = withContext(Dispatchers.Default) {
-                sortVfsNodes(nodes, sortBy, sortOrder) { path -> fileAccessHistory[path] ?: 0L }
+                sortVfsNodes(
+                    nodes = nodes,
+                    sortBy = sortBy,
+                    sortOrder = sortOrder,
+                    dateTakenLookup = { CaptureDateExtractor.getCached(it) ?: it.dateTakenMs },
+                    lastOpenedLookup = { path -> fileAccessHistory[path] ?: 0L },
+                )
             }
+        }
+    }
+
+    LaunchedEffect(sortBy, sortOrder, currentPath, nodes.size) {
+        if (sortBy != SortBy.DATE_TAKEN || nodes.isEmpty()) return@LaunchedEffect
+        val currentNodes = nodes
+        val resolved = CaptureDateExtractor.resolveForNodes(context, currentNodes)
+        if (resolved.isEmpty()) return@LaunchedEffect
+        nodes = withContext(Dispatchers.Default) {
+            sortVfsNodes(
+                nodes = currentNodes,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
+                dateTakenLookup = { resolved[it.path] ?: CaptureDateExtractor.getCached(it) ?: it.dateTakenMs },
+                lastOpenedLookup = { path -> fileAccessHistory[path] ?: 0L },
+            )
         }
     }
 
@@ -1828,6 +1856,7 @@ fun ExplorerScreen(
             val options = listOf(
                 SortBy.NAME,
                 SortBy.DATE_MODIFIED,
+                SortBy.DATE_TAKEN,
                 SortBy.LAST_OPENED,
                 SortBy.SIZE,
                 SortBy.TYPE,
@@ -1864,7 +1893,7 @@ fun ExplorerScreen(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             val directionChoices = when (sortBy) {
-                SortBy.DATE_MODIFIED, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
+                SortBy.DATE_MODIFIED, SortBy.DATE_TAKEN, SortBy.SIZE -> listOf(SortOrder.DESCENDING, SortOrder.ASCENDING)
                 SortBy.LAST_OPENED, SortBy.NAME, SortBy.TYPE -> listOf(SortOrder.ASCENDING, SortOrder.DESCENDING)
             }
             @Suppress("DEPRECATION")

@@ -26,6 +26,9 @@ import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -86,7 +89,7 @@ class GoogleDriveVfsProvider(
             val parentId = extractId(path)
             val query = "'$parentId' in parents and trashed = false"
             val encodedQuery = urlEncode(query)
-            val fields = urlEncode("nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink)")
+            val fields = urlEncode("nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,imageMediaMetadata(time))")
 
             val nodes = mutableListOf<VfsNode>()
             var pageToken: String? = null
@@ -174,6 +177,7 @@ class GoogleDriveVfsProvider(
                             category = category,
                             thumbnailUrl = obj.optString("thumbnailUrl").ifEmpty { null },
                             childCount = obj.optInt("childCount", 0),
+                            dateTakenMs = obj.optLong("dateTakenMs", 0L),
                         ),
                     )
                 }
@@ -198,6 +202,7 @@ class GoogleDriveVfsProvider(
                             put("category", node.category.name)
                             put("thumbnailUrl", node.thumbnailUrl.orEmpty())
                             put("childCount", node.childCount)
+                            put("dateTakenMs", node.dateTakenMs)
                         },
                     )
                 }
@@ -210,7 +215,7 @@ class GoogleDriveVfsProvider(
         withContext(Dispatchers.IO) {
             val token = requireToken()
             val fileId = extractId(path)
-            val fields = urlEncode("id,name,mimeType,size,modifiedTime,parents,thumbnailLink")
+            val fields = urlEncode("id,name,mimeType,size,modifiedTime,parents,thumbnailLink,imageMediaMetadata(time)")
             val urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}?fields=$fields"
             val conn = openConnection(urlString, "GET", token)
             try {
@@ -747,6 +752,11 @@ class GoogleDriveVfsProvider(
         }
 
         val thumbnailLink = optString("thumbnailLink", "").takeIf { it.isNotBlank() }
+        val dateTakenMs = optJSONObject("imageMediaMetadata")
+            ?.optString("time", "")
+            ?.takeIf { it.isNotBlank() }
+            ?.let(::parseDriveImageTime)
+            ?: 0L
 
         return VfsNode(
             id = id,
@@ -760,8 +770,15 @@ class GoogleDriveVfsProvider(
             mimeType = normalizedMime,
             category = category,
             thumbnailUrl = thumbnailLink,
+            dateTakenMs = dateTakenMs,
         )
     }
+
+    private fun parseDriveImageTime(raw: String): Long =
+        runCatching {
+            val ldt = LocalDateTime.parse(raw.trim(), DRIVE_EXIF_DATE_FORMATTER)
+            ldt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrDefault(0L)
 
     private fun urlEncode(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name())
@@ -775,5 +792,6 @@ class GoogleDriveVfsProvider(
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 30_000
         const val TRANSFER_BUFFER_SIZE = 64 * 1024
+        val DRIVE_EXIF_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
     }
 }

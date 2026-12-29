@@ -114,11 +114,35 @@ class ExplorerSortingTest {
 
         assertEquals(
             listOf("recent.mkv", "old.mkv", "never.mkv"),
-            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.DESCENDING) { openedAt[it] ?: 0L }.map { it.name },
+            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.DESCENDING, lastOpenedLookup = { openedAt[it] ?: 0L }).map { it.name },
         )
         assertEquals(
             listOf("never.mkv", "old.mkv", "recent.mkv"),
-            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.ASCENDING) { openedAt[it] ?: 0L }.map { it.name },
+            sortVfsNodes(items, SortBy.LAST_OPENED, SortOrder.ASCENDING, lastOpenedLookup = { openedAt[it] ?: 0L }).map { it.name },
+        )
+    }
+
+    @Test
+    fun `sortVfsNodes sorts date taken and always puts files without capture date at bottom`() {
+        val items = listOf(
+            node("Folder", isDirectory = true),
+            node("b_no_date.png"),
+            node("old.jpg"),
+            node("a_no_date.png"),
+            node("new.jpg"),
+        )
+        val takenAt = mapOf(
+            "/old.jpg" to 1_000L,
+            "/new.jpg" to 9_000L,
+        )
+
+        assertEquals(
+            listOf("Folder", "new.jpg", "old.jpg", "a_no_date.png", "b_no_date.png"),
+            sortVfsNodes(items, SortBy.DATE_TAKEN, SortOrder.DESCENDING, dateTakenLookup = { takenAt[it.path] ?: 0L }).map { it.name },
+        )
+        assertEquals(
+            listOf("Folder", "old.jpg", "new.jpg", "a_no_date.png", "b_no_date.png"),
+            sortVfsNodes(items, SortBy.DATE_TAKEN, SortOrder.ASCENDING, dateTakenLookup = { takenAt[it.path] ?: 0L }).map { it.name },
         )
     }
 }

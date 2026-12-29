@@ -48,12 +48,14 @@ data class VfsNode(
     val isHidden: Boolean = name.startsWith("."),
     val childCount: Int? = null,
     val thumbnailUrl: String? = null,
+    val dateTakenMs: Long = 0L,
 )
 
 enum class SortBy {
     NAME,
     SIZE,
     DATE_MODIFIED,
+    DATE_TAKEN,
     TYPE,
     LAST_OPENED,
 }
