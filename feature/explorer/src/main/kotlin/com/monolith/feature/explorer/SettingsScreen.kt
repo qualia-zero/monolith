@@ -392,7 +392,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Zwischengespeicherte Vorschaubilder, Ordnerstrukturen und Aufnahmedaten (${formatCacheSize(appCacheBytes)}).",
+                    text = "Zwischengespeicherte Vorschaubilder, Ordnerstrukturen und Metadaten (${formatCacheSize(appCacheBytes)}).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -425,7 +425,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        "Alle zwischengespeicherten Vorschaubilder, Ordnerstrukturen und Aufnahmedaten (${formatCacheSize(appCacheBytes)}) werden gelöscht und bei Bedarf neu geladen. Downloads und Nutzungsverlauf bleiben erhalten.",
+                        "Alle zwischengespeicherten Vorschaubilder, Ordnerstrukturen und Metadaten (${formatCacheSize(appCacheBytes)}) werden gelöscht und bei Bedarf neu geladen.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
