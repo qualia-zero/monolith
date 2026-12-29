@@ -70,8 +70,8 @@ internal fun sortVfsNodes(
 
 internal fun sortByLabel(sortBy: SortBy): String = when (sortBy) {
     SortBy.NAME -> "Name"
-    SortBy.DATE_MODIFIED -> "Datum"
-    SortBy.DATE_TAKEN -> "Aufnahme"
+    SortBy.DATE_MODIFIED -> "Änderungsdatum"
+    SortBy.DATE_TAKEN -> "Aufnahmedatum"
     SortBy.SIZE -> "Größe"
     SortBy.TYPE -> "Typ"
     SortBy.LAST_OPENED -> "Nutzung"
