@@ -4,10 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.SyncConflictStrategy
-import com.monolith.core.model.SyncDirection
 import com.monolith.core.model.SyncFileEntry
 import com.monolith.core.model.SyncRule
 import com.monolith.core.model.SyncScheduleInterval
+import com.monolith.core.model.locationTypeForPath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,11 +43,17 @@ object SyncRuleStore {
 
     fun upsertRule(context: Context, rule: SyncRule): SyncRule {
         init(context)
+        val source = rule.sourcePath.trim()
+        val target = rule.targetPath.trim()
         val normalized = rule.copy(
             id = rule.id.ifBlank { UUID.randomUUID().toString() },
             name = rule.name.trim().ifBlank { "Synchronisation" },
-            deleteSourceAfterSync = if (rule.direction == SyncDirection.TWO_WAY) false else rule.deleteSourceAfterSync,
-            deleteMissing = if (rule.direction != SyncDirection.TWO_WAY && rule.deleteSourceAfterSync) false else rule.deleteMissing,
+            sourcePath = source,
+            targetPath = target,
+            sourceLocationType = locationTypeForPath(source),
+            targetLocationType = locationTypeForPath(target),
+            deleteSourceAfterSync = if (rule.twoWay) false else rule.deleteSourceAfterSync,
+            deleteMissing = if (!rule.twoWay && rule.deleteSourceAfterSync) false else rule.deleteMissing,
         )
         val current = _rules.value.toMutableList()
         val idx = current.indexOfFirst { it.id == normalized.id }
@@ -143,32 +149,69 @@ object SyncRuleStore {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optString("id").trim()
-                    val localPath = obj.optString("localPath").trim()
-                    val remotePath = obj.optString("remotePath").trim()
-                    if (id.isEmpty() || localPath.isEmpty() || remotePath.isEmpty()) continue
-                    val locationType = runCatching {
-                        LocationType.valueOf(obj.optString("remoteLocationType", LocationType.GOOGLE_DRIVE.name))
-                    }.getOrDefault(LocationType.GOOGLE_DRIVE)
-                    val direction = runCatching {
-                        SyncDirection.valueOf(obj.optString("direction", SyncDirection.UPLOAD_ONLY.name))
-                    }.getOrDefault(SyncDirection.UPLOAD_ONLY)
-                    val conflict = runCatching {
-                        SyncConflictStrategy.valueOf(obj.optString("conflictStrategy", SyncConflictStrategy.NEWEST_WINS.name))
-                    }.getOrDefault(SyncConflictStrategy.NEWEST_WINS)
+                    if (id.isEmpty()) continue
+
+                    val hasNewSchema = obj.has("sourcePath") && obj.has("targetPath")
+                    val sourcePath: String
+                    val targetPath: String
+                    val twoWay: Boolean
+                    val conflict: SyncConflictStrategy
+
+                    if (hasNewSchema) {
+                        sourcePath = obj.optString("sourcePath").trim()
+                        targetPath = obj.optString("targetPath").trim()
+                        twoWay = obj.optBoolean("twoWay", false)
+                        conflict = runCatching {
+                            SyncConflictStrategy.valueOf(
+                                obj.optString("conflictStrategy", SyncConflictStrategy.NEWEST_WINS.name),
+                            )
+                        }.getOrDefault(SyncConflictStrategy.NEWEST_WINS)
+                    } else {
+                        // Migration alter Regeln (localPath / remotePath / direction)
+                        val legacyLocal = obj.optString("localPath").trim()
+                        val legacyRemote = obj.optString("remotePath").trim()
+                        val legacyDirection = obj.optString("direction", "UPLOAD_ONLY")
+                        val isDownload = legacyDirection == "DOWNLOAD_ONLY"
+                        sourcePath = if (isDownload) legacyRemote else legacyLocal
+                        targetPath = if (isDownload) legacyLocal else legacyRemote
+                        twoWay = legacyDirection == "TWO_WAY"
+                        conflict = when (obj.optString("conflictStrategy", SyncConflictStrategy.NEWEST_WINS.name)) {
+                            "LOCAL_WINS" -> if (isDownload) SyncConflictStrategy.TARGET_WINS else SyncConflictStrategy.SOURCE_WINS
+                            "REMOTE_WINS" -> if (isDownload) SyncConflictStrategy.SOURCE_WINS else SyncConflictStrategy.TARGET_WINS
+                            "SKIP" -> SyncConflictStrategy.SKIP
+                            "SOURCE_WINS" -> SyncConflictStrategy.SOURCE_WINS
+                            "TARGET_WINS" -> SyncConflictStrategy.TARGET_WINS
+                            else -> SyncConflictStrategy.NEWEST_WINS
+                        }
+                    }
+
+                    if (sourcePath.isEmpty() || targetPath.isEmpty()) continue
                     val schedule = runCatching {
                         SyncScheduleInterval.valueOf(obj.optString("scheduleInterval", SyncScheduleInterval.MANUAL.name))
                     }.getOrDefault(SyncScheduleInterval.MANUAL)
+                    val sourceType = runCatching {
+                        LocationType.valueOf(
+                            obj.optString("sourceLocationType", locationTypeForPath(sourcePath).name),
+                        )
+                    }.getOrDefault(locationTypeForPath(sourcePath))
+                    val targetType = runCatching {
+                        LocationType.valueOf(
+                            obj.optString("targetLocationType", locationTypeForPath(targetPath).name),
+                        )
+                    }.getOrDefault(locationTypeForPath(targetPath))
+
                     add(
                         SyncRule(
                             id = id,
                             name = obj.optString("name", "Synchronisation"),
-                            localPath = localPath,
-                            remotePath = remotePath,
-                            remoteLocationType = locationType,
-                            direction = direction,
+                            sourcePath = sourcePath,
+                            targetPath = targetPath,
+                            sourceLocationType = sourceType,
+                            targetLocationType = targetType,
+                            twoWay = twoWay,
                             conflictStrategy = conflict,
                             deleteMissing = obj.optBoolean("deleteMissing", false),
-                            deleteSourceAfterSync = obj.optBoolean("deleteSourceAfterSync", false),
+                            deleteSourceAfterSync = if (twoWay) false else obj.optBoolean("deleteSourceAfterSync", false),
                             includeSubfolders = obj.optBoolean("includeSubfolders", true),
                             ignoreHidden = obj.optBoolean("ignoreHidden", true),
                             wifiOnly = obj.optBoolean("wifiOnly", true),
@@ -191,10 +234,11 @@ object SyncRuleStore {
                 JSONObject().apply {
                     put("id", rule.id)
                     put("name", rule.name)
-                    put("localPath", rule.localPath)
-                    put("remotePath", rule.remotePath)
-                    put("remoteLocationType", rule.remoteLocationType.name)
-                    put("direction", rule.direction.name)
+                    put("sourcePath", rule.sourcePath)
+                    put("targetPath", rule.targetPath)
+                    put("sourceLocationType", rule.sourceLocationType.name)
+                    put("targetLocationType", rule.targetLocationType.name)
+                    put("twoWay", rule.twoWay)
                     put("conflictStrategy", rule.conflictStrategy.name)
                     put("deleteMissing", rule.deleteMissing)
                     put("deleteSourceAfterSync", rule.deleteSourceAfterSync)

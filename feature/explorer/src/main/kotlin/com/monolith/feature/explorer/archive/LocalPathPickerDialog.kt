@@ -120,6 +120,8 @@ fun LocalPathPickerDialog(
     var searchQuery by remember(request) { mutableStateOf("") }
     var showCreateFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
+    var createFolderError by remember { mutableStateOf<String?>(null) }
+    var isCreatingFolder by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(currentDir, activeDriveEmail, driveStack, activeSmbServer, smbStack, archivesOnlyFilter, reloadTick, request.mode) {
@@ -134,8 +136,8 @@ fun LocalPathPickerDialog(
                     driveStack.lastOrNull()?.first ?: "gdrive://root"
                 }
                 val nodes = runCatching {
-                    if (isSmbMode) smbProvider.list(targetPath, showHidden = false)
-                    else driveProvider.list(targetPath, showHidden = false)
+                    if (isSmbMode) smbProvider.list(targetPath, showHidden = false, forceRefresh = reloadTick > 0)
+                    else driveProvider.list(targetPath, showHidden = false, forceRefresh = reloadTick > 0)
                 }.getOrDefault(emptyList())
                 nodes.asSequence()
                     .filter { node ->
@@ -521,7 +523,7 @@ fun LocalPathPickerDialog(
 
         // Actions row (only shown when needed)
         if ((request.mode == LocalPickerMode.SINGLE_FILE && request.archiveHighlight) ||
-            (request.mode == LocalPickerMode.SINGLE_DIRECTORY && activeDriveEmail == null && activeSmbServer == null)
+            request.mode == LocalPickerMode.SINGLE_DIRECTORY
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -536,10 +538,11 @@ fun LocalPathPickerDialog(
                         label = { Text("Nur Archive") },
                     )
                 }
-                if (request.mode == LocalPickerMode.SINGLE_DIRECTORY && activeDriveEmail == null && activeSmbServer == null) {
+                if (request.mode == LocalPickerMode.SINGLE_DIRECTORY) {
                     IconButton(
                         onClick = {
                             newFolderName = ""
+                            createFolderError = null
                             showCreateFolder = !showCreateFolder
                         },
                         modifier = Modifier.size(34.dp),
@@ -567,33 +570,96 @@ fun LocalPathPickerDialog(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        AnimatedVisibility(visible = showCreateFolder && request.mode == LocalPickerMode.SINGLE_DIRECTORY && activeDriveEmail == null) {
-            Row(
+        AnimatedVisibility(visible = showCreateFolder && request.mode == LocalPickerMode.SINGLE_DIRECTORY) {
+            androidx.compose.foundation.layout.Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OutlinedTextField(
-                    value = newFolderName,
-                    onValueChange = { newFolderName = it },
-                    label = { Text("Ordnername") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = {
-                        val trimmed = newFolderName.trim()
-                        if (trimmed.isNotEmpty() && !trimmed.contains('/') && !trimmed.contains('\\')) {
-                            val dir = File(currentDir, trimmed)
-                            if (dir.mkdirs() || dir.isDirectory) {
-                                currentDir = dir.absolutePath
-                                showCreateFolder = false
-                                reloadTick++
-                            }
-                        }
-                    },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Check, contentDescription = "Erstellen")
+                    OutlinedTextField(
+                        value = newFolderName,
+                        onValueChange = {
+                            newFolderName = it
+                            createFolderError = null
+                        },
+                        label = { Text("Ordnername") },
+                        singleLine = true,
+                        enabled = !isCreatingFolder,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = !isCreatingFolder && newFolderName.isNotBlank(),
+                        onClick = {
+                            val trimmed = newFolderName.trim()
+                            if (trimmed.isEmpty() || trimmed.contains('/') || trimmed.contains('\\')) {
+                                createFolderError = "Ungültiger Ordnername."
+                                return@IconButton
+                            }
+                            when {
+                                activeDriveEmail != null -> {
+                                    val parentPath = driveStack.lastOrNull()?.first ?: "gdrive://root"
+                                    isCreatingFolder = true
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            driveProvider.createDirectory(parentPath, trimmed)
+                                        }
+                                        res.onSuccess {
+                                            showCreateFolder = false
+                                            newFolderName = ""
+                                            createFolderError = null
+                                            reloadTick++
+                                        }.onFailure { err ->
+                                            createFolderError = err.message ?: "Ordner konnte nicht erstellt werden."
+                                        }
+                                        isCreatingFolder = false
+                                    }
+                                }
+                                activeSmbServer != null -> {
+                                    val parentPath = smbStack.lastOrNull()?.first ?: activeSmbServer!!.rootPath()
+                                    isCreatingFolder = true
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            smbProvider.createDirectory(parentPath, trimmed)
+                                        }
+                                        res.onSuccess {
+                                            showCreateFolder = false
+                                            newFolderName = ""
+                                            createFolderError = null
+                                            reloadTick++
+                                        }.onFailure { err ->
+                                            createFolderError = err.message ?: "Ordner konnte nicht erstellt werden."
+                                        }
+                                        isCreatingFolder = false
+                                    }
+                                }
+                                else -> {
+                                    val dir = File(currentDir, trimmed)
+                                    if (dir.mkdirs() || dir.isDirectory) {
+                                        currentDir = dir.absolutePath
+                                        showCreateFolder = false
+                                        newFolderName = ""
+                                        createFolderError = null
+                                        reloadTick++
+                                    } else {
+                                        createFolderError = "Ordner konnte nicht erstellt werden."
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Check, contentDescription = "Erstellen")
+                    }
+                }
+                createFolderError?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }

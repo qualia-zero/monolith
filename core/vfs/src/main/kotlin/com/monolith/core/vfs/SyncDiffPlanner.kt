@@ -2,7 +2,6 @@ package com.monolith.core.vfs
 
 import com.monolith.core.model.SyncActionType
 import com.monolith.core.model.SyncConflictStrategy
-import com.monolith.core.model.SyncDirection
 import com.monolith.core.model.SyncFileEntry
 import com.monolith.core.model.SyncPlanItem
 import com.monolith.core.model.SyncRule
@@ -13,289 +12,301 @@ object SyncDiffPlanner {
 
     fun plan(
         rule: SyncRule,
-        localFiles: Map<String, SyncFileEntry>,
-        remoteFiles: Map<String, SyncFileEntry>,
+        sourceFiles: Map<String, SyncFileEntry>,
+        targetFiles: Map<String, SyncFileEntry>,
         lastSnapshot: Map<String, SyncFileEntry> = emptyMap(),
     ): List<SyncPlanItem> {
-        val filteredLocal = if (rule.ignoreHidden) {
-            localFiles.filterKeys { !isHiddenRelativePath(it) }
+        val filteredSource = if (rule.ignoreHidden) {
+            sourceFiles.filterKeys { !isHiddenRelativePath(it) }
         } else {
-            localFiles
+            sourceFiles
         }
-        val filteredRemote = if (rule.ignoreHidden) {
-            remoteFiles.filterKeys { !isHiddenRelativePath(it) }
+        val filteredTarget = if (rule.ignoreHidden) {
+            targetFiles.filterKeys { !isHiddenRelativePath(it) }
         } else {
-            remoteFiles
+            targetFiles
         }
-        val allPaths = (filteredLocal.keys + filteredRemote.keys).sorted()
+        val allPaths = (filteredSource.keys + filteredTarget.keys).sorted()
         val items = mutableListOf<SyncPlanItem>()
 
-        when (rule.direction) {
-            SyncDirection.UPLOAD_ONLY -> {
-                val moveSource = rule.deleteSourceAfterSync
-                for (path in allPaths) {
-                    val local = filteredLocal[path]
-                    val remote = filteredRemote[path]
-                    when {
-                        local != null && remote == null -> {
+        if (!rule.twoWay) {
+            val moveSource = rule.deleteSourceAfterSync
+            val targetMoves = if (!moveSource) {
+                detectMoves(
+                    addedPaths = allPaths.filter { filteredSource[it] != null && filteredTarget[it] == null },
+                    addedEntries = filteredSource,
+                    removedPaths = allPaths.filter { path ->
+                        filteredSource[path] == null &&
+                            filteredTarget[path] != null &&
+                            (rule.deleteMissing || lastSnapshot.containsKey(path))
+                    },
+                    removedEntries = filteredTarget,
+                )
+            } else {
+                emptyMap()
+            }
+            val consumedRemovedTargetPaths = targetMoves.values.toSet()
+
+            for (path in allPaths) {
+                val source = filteredSource[path]
+                val target = filteredTarget[path]
+                when {
+                    source != null && target == null -> {
+                        val movedFrom = targetMoves[path]
+                        if (movedFrom != null) {
                             items.add(
                                 SyncPlanItem(
-                                    action = SyncActionType.UPLOAD_NEW,
+                                    action = SyncActionType.MOVE_IN_TARGET,
                                     relativePath = path,
-                                    sizeBytes = local.sizeBytes,
+                                    fromRelativePath = movedFrom,
+                                    sizeBytes = source.sizeBytes,
+                                    reason = "Verschobene Datei wird im Ziel angepasst.",
+                                ),
+                            )
+                        } else {
+                            items.add(
+                                SyncPlanItem(
+                                    action = SyncActionType.COPY_TO_TARGET_NEW,
+                                    relativePath = path,
+                                    sizeBytes = source.sizeBytes,
                                     deleteSourceAfterTransfer = moveSource,
-                                    reason = if (moveSource) "Neue Datei wird hochgeladen und lokal entfernt." else "Neue lokale Datei.",
+                                    reason = if (moveSource) {
+                                        "Neue Datei wird übertragen und in der Quelle entfernt."
+                                    } else {
+                                        "Neue Datei in der Quelle."
+                                    },
                                 ),
                             )
                         }
-                        local != null && remote != null -> {
-                            if (filesMatch(local, remote)) {
-                                if (moveSource) {
-                                    if (canSafelyDeleteMatchingSource(local, remote)) {
-                                        items.add(
-                                            SyncPlanItem(
-                                                action = SyncActionType.DELETE_LOCAL,
-                                                relativePath = path,
-                                                sizeBytes = local.sizeBytes,
-                                                reason = "Bereits identisch im Ziel vorhanden.",
-                                            ),
-                                        )
-                                    } else {
-                                        items.add(
-                                            SyncPlanItem(
-                                                action = SyncActionType.CONFLICT_SKIP,
-                                                relativePath = path,
-                                                sizeBytes = local.sizeBytes,
-                                                reason = "Zeitstempel fehlt, Quelle zur Sicherheit behalten.",
-                                            ),
-                                        )
-                                    }
-                                }
-                            } else {
-                                when (resolveConflictForUpload(rule.conflictStrategy, local, remote)) {
-                                    ConflictDecision.USE_LOCAL -> items.add(
+                    }
+
+                    source != null && target != null -> {
+                        if (filesMatch(source, target)) {
+                            if (moveSource) {
+                                if (canSafelyDeleteMatchingSource(source, target)) {
+                                    items.add(
                                         SyncPlanItem(
-                                            action = SyncActionType.UPLOAD_UPDATE,
+                                            action = SyncActionType.DELETE_SOURCE,
                                             relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            deleteSourceAfterTransfer = moveSource,
-                                            reason = if (moveSource) "Ziel wird aktualisiert und Quelle entfernt." else "Lokale Version wird hochgeladen.",
+                                            sizeBytes = source.sizeBytes,
+                                            reason = "Bereits identisch im Ziel vorhanden.",
                                         ),
                                     )
-                                    ConflictDecision.SKIP -> items.add(
+                                } else {
+                                    items.add(
                                         SyncPlanItem(
                                             action = SyncActionType.CONFLICT_SKIP,
                                             relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            reason = "Konflikt übersprungen.",
-                                        ),
-                                    )
-                                    ConflictDecision.USE_REMOTE -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.CONFLICT_SKIP,
-                                            relativePath = path,
-                                            sizeBytes = remote.sizeBytes,
-                                            reason = "Entfernte Version bleibt erhalten.",
+                                            sizeBytes = source.sizeBytes,
+                                            reason = "Zeitstempel fehlt, Quelle zur Sicherheit behalten.",
                                         ),
                                     )
                                 }
                             }
+                        } else {
+                            when (resolveConflict(rule.conflictStrategy, source, target)) {
+                                ConflictDecision.USE_SOURCE -> items.add(
+                                    SyncPlanItem(
+                                        action = SyncActionType.COPY_TO_TARGET_UPDATE,
+                                        relativePath = path,
+                                        sizeBytes = source.sizeBytes,
+                                        deleteSourceAfterTransfer = moveSource,
+                                        reason = if (moveSource) {
+                                            "Ziel wird aktualisiert und Quelle entfernt."
+                                        } else {
+                                            "Quellversion wird übernommen."
+                                        },
+                                    ),
+                                )
+                                ConflictDecision.SKIP -> items.add(
+                                    SyncPlanItem(
+                                        action = SyncActionType.CONFLICT_SKIP,
+                                        relativePath = path,
+                                        sizeBytes = source.sizeBytes,
+                                        reason = "Konflikt übersprungen.",
+                                    ),
+                                )
+                                ConflictDecision.USE_TARGET -> items.add(
+                                    SyncPlanItem(
+                                        action = SyncActionType.CONFLICT_SKIP,
+                                        relativePath = path,
+                                        sizeBytes = target.sizeBytes,
+                                        reason = "Zielversion bleibt erhalten.",
+                                    ),
+                                )
+                            }
                         }
-                        local == null && remote != null && rule.deleteMissing && !moveSource -> {
+                    }
+
+                    source == null && target != null && rule.deleteMissing && !moveSource -> {
+                        if (path !in consumedRemovedTargetPaths) {
                             items.add(
                                 SyncPlanItem(
-                                    action = SyncActionType.DELETE_REMOTE,
+                                    action = SyncActionType.DELETE_TARGET,
                                     relativePath = path,
-                                    sizeBytes = remote.sizeBytes,
-                                    reason = "Fehlt im lokalen Quellordner.",
+                                    sizeBytes = target.sizeBytes,
+                                    reason = "Fehlt im Quellordner.",
                                 ),
                             )
                         }
                     }
                 }
             }
+        } else {
+            // Zwei-Wege: zunächst eindeutige Verschiebungen in Quelle und Ziel erkennen.
+            val addedInSource = allPaths.filter { filteredSource[it] != null && filteredTarget[it] == null }
+            val removedInSourceStillInTarget = allPaths.filter { path ->
+                val target = filteredTarget[path]
+                val prev = lastSnapshot[path]
+                filteredSource[path] == null && target != null && prev != null && !hasChangedSince(target, prev)
+            }
+            val movesInTarget = detectMoves(
+                addedPaths = addedInSource,
+                addedEntries = filteredSource,
+                removedPaths = removedInSourceStillInTarget,
+                removedEntries = filteredTarget,
+            )
+            val consumedOldInTarget = movesInTarget.values.toSet()
 
-            SyncDirection.DOWNLOAD_ONLY -> {
-                val moveSource = rule.deleteSourceAfterSync
-                for (path in allPaths) {
-                    val local = filteredLocal[path]
-                    val remote = filteredRemote[path]
-                    when {
-                        remote != null && local == null -> {
+            val addedInTarget = allPaths.filter { filteredTarget[it] != null && filteredSource[it] == null }
+            val removedInTargetStillInSource = allPaths.filter { path ->
+                val source = filteredSource[path]
+                val prev = lastSnapshot[path]
+                filteredTarget[path] == null && source != null && prev != null && !hasChangedSince(source, prev)
+            }
+            val movesInSource = detectMoves(
+                addedPaths = addedInTarget,
+                addedEntries = filteredTarget,
+                removedPaths = removedInTargetStillInSource,
+                removedEntries = filteredSource,
+            )
+            val consumedOldInSource = movesInSource.values.toSet()
+
+            for (path in allPaths) {
+                val source = filteredSource[path]
+                val target = filteredTarget[path]
+                val prev = lastSnapshot[path]
+                when {
+                    source != null && target == null -> {
+                        if (path in consumedOldInSource) continue
+                        val movedFrom = movesInTarget[path]
+                        if (movedFrom != null) {
                             items.add(
                                 SyncPlanItem(
-                                    action = SyncActionType.DOWNLOAD_NEW,
+                                    action = SyncActionType.MOVE_IN_TARGET,
                                     relativePath = path,
-                                    sizeBytes = remote.sizeBytes,
-                                    deleteSourceAfterTransfer = moveSource,
-                                    reason = if (moveSource) "Neue Datei wird heruntergeladen und entfernt." else "Neue entfernte Datei.",
+                                    fromRelativePath = movedFrom,
+                                    sizeBytes = source.sizeBytes,
+                                    reason = "In der Quelle verschoben.",
                                 ),
                             )
-                        }
-                        remote != null && local != null -> {
-                            if (filesMatch(local, remote)) {
-                                if (moveSource) {
-                                    if (canSafelyDeleteMatchingSource(local, remote)) {
-                                        items.add(
-                                            SyncPlanItem(
-                                                action = SyncActionType.DELETE_REMOTE,
-                                                relativePath = path,
-                                                sizeBytes = remote.sizeBytes,
-                                                reason = "Bereits identisch lokal vorhanden.",
-                                            ),
-                                        )
-                                    } else {
-                                        items.add(
-                                            SyncPlanItem(
-                                                action = SyncActionType.CONFLICT_SKIP,
-                                                relativePath = path,
-                                                sizeBytes = remote.sizeBytes,
-                                                reason = "Zeitstempel fehlt, Quelle zur Sicherheit behalten.",
-                                            ),
-                                        )
-                                    }
-                                }
+                        } else {
+                            val wasSynced = prev != null
+                            if (wasSynced && rule.deleteMissing && !hasChangedSince(source, prev)) {
+                                items.add(
+                                    SyncPlanItem(
+                                        action = SyncActionType.DELETE_SOURCE,
+                                        relativePath = path,
+                                        sizeBytes = source.sizeBytes,
+                                        reason = "Wurde im Ziel gelöscht.",
+                                    ),
+                                )
                             } else {
-                                when (resolveConflictForDownload(rule.conflictStrategy, local, remote)) {
-                                    ConflictDecision.USE_REMOTE -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.DOWNLOAD_UPDATE,
-                                            relativePath = path,
-                                            sizeBytes = remote.sizeBytes,
-                                            deleteSourceAfterTransfer = moveSource,
-                                            reason = if (moveSource) "Lokal wird aktualisiert und Quelle entfernt." else "Entfernte Version wird heruntergeladen.",
-                                        ),
-                                    )
-                                    ConflictDecision.SKIP -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.CONFLICT_SKIP,
-                                            relativePath = path,
-                                            sizeBytes = remote.sizeBytes,
-                                            reason = "Konflikt übersprungen.",
-                                        ),
-                                    )
-                                    ConflictDecision.USE_LOCAL -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.CONFLICT_SKIP,
-                                            relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            reason = "Lokale Version bleibt erhalten.",
-                                        ),
-                                    )
-                                }
+                                items.add(
+                                    SyncPlanItem(
+                                        action = SyncActionType.COPY_TO_TARGET_NEW,
+                                        relativePath = path,
+                                        sizeBytes = source.sizeBytes,
+                                        reason = "Neue Datei in der Quelle.",
+                                    ),
+                                )
                             }
-                        }
-                        remote == null && local != null && rule.deleteMissing && !moveSource -> {
-                            items.add(
-                                SyncPlanItem(
-                                    action = SyncActionType.DELETE_LOCAL,
-                                    relativePath = path,
-                                    sizeBytes = local.sizeBytes,
-                                    reason = "Fehlt im entfernten Quellordner.",
-                                ),
-                            )
                         }
                     }
-                }
-            }
 
-            SyncDirection.TWO_WAY -> {
-                for (path in allPaths) {
-                    val local = filteredLocal[path]
-                    val remote = filteredRemote[path]
-                    val prev = lastSnapshot[path]
-                    when {
-                        local != null && remote == null -> {
+                    target != null && source == null -> {
+                        if (path in consumedOldInTarget) continue
+                        val movedFrom = movesInSource[path]
+                        if (movedFrom != null) {
+                            items.add(
+                                SyncPlanItem(
+                                    action = SyncActionType.MOVE_IN_SOURCE,
+                                    relativePath = path,
+                                    fromRelativePath = movedFrom,
+                                    sizeBytes = target.sizeBytes,
+                                    reason = "Im Ziel verschoben.",
+                                ),
+                            )
+                        } else {
                             val wasSynced = prev != null
-                            if (wasSynced && rule.deleteMissing && !hasChangedSince(local, prev)) {
+                            if (wasSynced && rule.deleteMissing && !hasChangedSince(target, prev)) {
                                 items.add(
                                     SyncPlanItem(
-                                        action = SyncActionType.DELETE_LOCAL,
+                                        action = SyncActionType.DELETE_TARGET,
                                         relativePath = path,
-                                        sizeBytes = local.sizeBytes,
-                                        reason = "Wurde auf der Gegenseite gelöscht.",
+                                        sizeBytes = target.sizeBytes,
+                                        reason = "Wurde in der Quelle gelöscht.",
                                     ),
                                 )
                             } else {
                                 items.add(
                                     SyncPlanItem(
-                                        action = SyncActionType.UPLOAD_NEW,
+                                        action = SyncActionType.COPY_TO_SOURCE_NEW,
                                         relativePath = path,
-                                        sizeBytes = local.sizeBytes,
-                                        reason = "Neue lokale Datei.",
+                                        sizeBytes = target.sizeBytes,
+                                        reason = "Neue Datei im Ziel.",
                                     ),
                                 )
                             }
                         }
-                        remote != null && local == null -> {
-                            val wasSynced = prev != null
-                            if (wasSynced && rule.deleteMissing && !hasChangedSince(remote, prev)) {
-                                items.add(
+                    }
+
+                    source != null && target != null -> {
+                        if (filesMatch(source, target)) continue
+                        val sourceChanged = prev == null || hasChangedSince(source, prev)
+                        val targetChanged = prev == null || hasChangedSince(target, prev)
+                        when {
+                            sourceChanged && !targetChanged -> items.add(
+                                SyncPlanItem(
+                                    action = SyncActionType.COPY_TO_TARGET_UPDATE,
+                                    relativePath = path,
+                                    sizeBytes = source.sizeBytes,
+                                    reason = "In der Quelle geändert.",
+                                ),
+                            )
+                            targetChanged && !sourceChanged -> items.add(
+                                SyncPlanItem(
+                                    action = SyncActionType.COPY_TO_SOURCE_UPDATE,
+                                    relativePath = path,
+                                    sizeBytes = target.sizeBytes,
+                                    reason = "Im Ziel geändert.",
+                                ),
+                            )
+                            else -> when (resolveConflict(rule.conflictStrategy, source, target)) {
+                                ConflictDecision.USE_SOURCE -> items.add(
                                     SyncPlanItem(
-                                        action = SyncActionType.DELETE_REMOTE,
+                                        action = SyncActionType.COPY_TO_TARGET_UPDATE,
                                         relativePath = path,
-                                        sizeBytes = remote.sizeBytes,
-                                        reason = "Wurde lokal gelöscht.",
+                                        sizeBytes = source.sizeBytes,
+                                        reason = "Konflikt zugunsten Quelle gelöst.",
                                     ),
                                 )
-                            } else {
-                                items.add(
+                                ConflictDecision.USE_TARGET -> items.add(
                                     SyncPlanItem(
-                                        action = SyncActionType.DOWNLOAD_NEW,
+                                        action = SyncActionType.COPY_TO_SOURCE_UPDATE,
                                         relativePath = path,
-                                        sizeBytes = remote.sizeBytes,
-                                        reason = "Neue entfernte Datei.",
+                                        sizeBytes = target.sizeBytes,
+                                        reason = "Konflikt zugunsten Ziel gelöst.",
                                     ),
                                 )
-                            }
-                        }
-                        local != null && remote != null -> {
-                            if (filesMatch(local, remote)) continue
-                            val localChanged = prev == null || hasChangedSince(local, prev)
-                            val remoteChanged = prev == null || hasChangedSince(remote, prev)
-                            when {
-                                localChanged && !remoteChanged -> items.add(
+                                ConflictDecision.SKIP -> items.add(
                                     SyncPlanItem(
-                                        action = SyncActionType.UPLOAD_UPDATE,
+                                        action = SyncActionType.CONFLICT_SKIP,
                                         relativePath = path,
-                                        sizeBytes = local.sizeBytes,
-                                        reason = "Lokal geändert.",
+                                        sizeBytes = source.sizeBytes,
+                                        reason = "Konflikt übersprungen.",
                                     ),
                                 )
-                                remoteChanged && !localChanged -> items.add(
-                                    SyncPlanItem(
-                                        action = SyncActionType.DOWNLOAD_UPDATE,
-                                        relativePath = path,
-                                        sizeBytes = remote.sizeBytes,
-                                        reason = "Auf der Gegenseite geändert.",
-                                    ),
-                                )
-                                else -> when (resolveConflictTwoWay(rule.conflictStrategy, local, remote)) {
-                                    ConflictDecision.USE_LOCAL -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.UPLOAD_UPDATE,
-                                            relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            reason = "Konflikt zugunsten lokal gelöst.",
-                                        ),
-                                    )
-                                    ConflictDecision.USE_REMOTE -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.DOWNLOAD_UPDATE,
-                                            relativePath = path,
-                                            sizeBytes = remote.sizeBytes,
-                                            reason = "Konflikt zugunsten entfernt gelöst.",
-                                        ),
-                                    )
-                                    ConflictDecision.SKIP -> items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.CONFLICT_SKIP,
-                                            relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            reason = "Konflikt übersprungen.",
-                                        ),
-                                    )
-                                }
                             }
                         }
                     }
@@ -303,6 +314,62 @@ object SyncDiffPlanner {
             }
         }
         return items
+    }
+
+    /**
+     * Ordnet eindeutige 1:1-Verschiebungen/Umbenennungen zu.
+     * Gibt eine Map von `newRelativePath -> oldRelativePath` zurück.
+     */
+    private fun detectMoves(
+        addedPaths: List<String>,
+        addedEntries: Map<String, SyncFileEntry>,
+        removedPaths: List<String>,
+        removedEntries: Map<String, SyncFileEntry>,
+    ): Map<String, String> {
+        if (addedPaths.isEmpty() || removedPaths.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<String, String>()
+        val usedOld = mutableSetOf<String>()
+
+        // Nur Dateien mit gültiger Größe (> 0) und Zeitstempel (> 0) automatisch als verschoben erkennen.
+        val validRemoved = removedPaths.filter { path ->
+            val e = removedEntries[path] ?: return@filter false
+            e.sizeBytes > 0L && e.lastModifiedMs > 0L
+        }
+        if (validRemoved.isEmpty()) return emptyMap()
+
+        for (newPath in addedPaths) {
+            val newEntry = addedEntries[newPath] ?: continue
+            if (newEntry.sizeBytes <= 0L || newEntry.lastModifiedMs <= 0L) continue
+            val newName = newPath.substringAfterLast('/')
+
+            val matching = validRemoved.filter { oldPath ->
+                oldPath !in usedOld &&
+                    filesMatch(newEntry, removedEntries.getValue(oldPath))
+            }
+            if (matching.isEmpty()) continue
+
+            // Bevorzuge identischen Dateinamen (Ordnerwechsel); nur zuordnen, wenn eindeutig 1:1.
+            val sameNameMatches = matching.filter { it.substringAfterLast('/') == newName }
+            val chosenOld = when {
+                sameNameMatches.size == 1 -> sameNameMatches.first()
+                matching.size == 1 -> matching.first()
+                else -> null
+            }
+            if (chosenOld != null) {
+                // Sicherstellen, dass kein weiterer neuer Kandidat exakt dieselbe alte Datei beansprucht.
+                val competingNew = addedPaths.count { otherNew ->
+                    val otherEntry = addedEntries[otherNew] ?: return@count false
+                    otherEntry.sizeBytes > 0L &&
+                        otherEntry.lastModifiedMs > 0L &&
+                        filesMatch(otherEntry, removedEntries.getValue(chosenOld))
+                }
+                if (competingNew == 1) {
+                    result[newPath] = chosenOld
+                    usedOld.add(chosenOld)
+                }
+            }
+        }
+        return result
     }
 
     fun filesMatch(a: SyncFileEntry, b: SyncFileEntry): Boolean {
@@ -324,53 +391,23 @@ object SyncDiffPlanner {
         relPath.split('/').any { it.startsWith(".") && it != "." && it != ".." }
 
     private enum class ConflictDecision {
-        USE_LOCAL,
-        USE_REMOTE,
+        USE_SOURCE,
+        USE_TARGET,
         SKIP,
     }
 
-    private fun resolveConflictForUpload(
+    private fun resolveConflict(
         strategy: SyncConflictStrategy,
-        local: SyncFileEntry,
-        remote: SyncFileEntry,
+        source: SyncFileEntry,
+        target: SyncFileEntry,
     ): ConflictDecision = when (strategy) {
-        SyncConflictStrategy.LOCAL_WINS -> ConflictDecision.USE_LOCAL
-        SyncConflictStrategy.REMOTE_WINS -> ConflictDecision.USE_REMOTE
+        SyncConflictStrategy.SOURCE_WINS -> ConflictDecision.USE_SOURCE
+        SyncConflictStrategy.TARGET_WINS -> ConflictDecision.USE_TARGET
         SyncConflictStrategy.SKIP -> ConflictDecision.SKIP
-        SyncConflictStrategy.NEWEST_WINS -> if (local.lastModifiedMs >= remote.lastModifiedMs) {
-            ConflictDecision.USE_LOCAL
+        SyncConflictStrategy.NEWEST_WINS -> if (source.lastModifiedMs >= target.lastModifiedMs) {
+            ConflictDecision.USE_SOURCE
         } else {
-            ConflictDecision.USE_REMOTE
-        }
-    }
-
-    private fun resolveConflictForDownload(
-        strategy: SyncConflictStrategy,
-        local: SyncFileEntry,
-        remote: SyncFileEntry,
-    ): ConflictDecision = when (strategy) {
-        SyncConflictStrategy.REMOTE_WINS -> ConflictDecision.USE_REMOTE
-        SyncConflictStrategy.LOCAL_WINS -> ConflictDecision.USE_LOCAL
-        SyncConflictStrategy.SKIP -> ConflictDecision.SKIP
-        SyncConflictStrategy.NEWEST_WINS -> if (remote.lastModifiedMs >= local.lastModifiedMs) {
-            ConflictDecision.USE_REMOTE
-        } else {
-            ConflictDecision.USE_LOCAL
-        }
-    }
-
-    private fun resolveConflictTwoWay(
-        strategy: SyncConflictStrategy,
-        local: SyncFileEntry,
-        remote: SyncFileEntry,
-    ): ConflictDecision = when (strategy) {
-        SyncConflictStrategy.LOCAL_WINS -> ConflictDecision.USE_LOCAL
-        SyncConflictStrategy.REMOTE_WINS -> ConflictDecision.USE_REMOTE
-        SyncConflictStrategy.SKIP -> ConflictDecision.SKIP
-        SyncConflictStrategy.NEWEST_WINS -> if (local.lastModifiedMs >= remote.lastModifiedMs) {
-            ConflictDecision.USE_LOCAL
-        } else {
-            ConflictDecision.USE_REMOTE
+            ConflictDecision.USE_TARGET
         }
     }
 }

@@ -110,6 +110,9 @@ import com.monolith.core.ui.theme.LocalMonolithThemeMode
 import com.monolith.feature.explorer.ExternalVolumeKind
 import com.monolith.feature.explorer.MonolithToolDestination
 import com.monolith.feature.explorer.MonolithToolStarMenu
+import com.monolith.feature.explorer.archive.LocalPathPickerDialog
+import com.monolith.feature.explorer.archive.LocalPickerMode
+import com.monolith.feature.explorer.archive.LocalPickerRequest
 import com.monolith.feature.explorer.rememberExternalStorageVolumes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1610,13 +1613,21 @@ private fun DownloaderSettingsSubscreen(
     }
 
     if (showDirectoryPicker) {
-        TargetDirectoryPickerDialog(
-            initialDirectory = displayedOutputDir,
+        val defaultRootDir = remember { Environment.getExternalStorageDirectory().absolutePath }
+        LocalPathPickerDialog(
+            request = LocalPickerRequest(
+                mode = LocalPickerMode.SINGLE_DIRECTORY,
+                title = "Zielordner wählen",
+                initialDirectory = displayedOutputDir.ifBlank { defaultRootDir },
+                onConfirm = { picked ->
+                    val pickedPath = picked.firstOrNull().orEmpty()
+                    if (pickedPath.isNotBlank()) {
+                        DownloaderSettingsStore.update { it.copy(outputDirectory = pickedPath) }
+                    }
+                },
+            ),
+            defaultRootDir = defaultRootDir,
             onDismiss = { showDirectoryPicker = false },
-            onSelectDirectory = { pickedPath ->
-                DownloaderSettingsStore.update { it.copy(outputDirectory = pickedPath) }
-                showDirectoryPicker = false
-            },
         )
     }
 
@@ -1687,233 +1698,6 @@ private fun DownloaderSettingsCategoryRow(
                 contentDescription = "Öffnen",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun TargetDirectoryPickerDialog(
-    initialDirectory: String,
-    onDismiss: () -> Unit,
-    onSelectDirectory: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val defaultRootDir = remember { Environment.getExternalStorageDirectory().absolutePath }
-    val externalVolumes = rememberExternalStorageVolumes(context)
-
-    var activeRoot by remember(initialDirectory, externalVolumes) {
-        val matchingExternal = externalVolumes.firstOrNull { vol ->
-            initialDirectory == vol.rootPath || initialDirectory.startsWith(vol.rootPath.trimEnd('/') + "/")
-        }?.rootPath
-        mutableStateOf(matchingExternal ?: defaultRootDir)
-    }
-    var currentDir by remember(initialDirectory) {
-        val initial = File(initialDirectory)
-        mutableStateOf(if (initial.isDirectory) initial.absolutePath else defaultRootDir)
-    }
-    var subDirs by remember { mutableStateOf<List<File>>(emptyList()) }
-    var showCreateFolder by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
-    var reloadTick by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(currentDir, reloadTick) {
-        subDirs = withContext(Dispatchers.IO) {
-            val dir = File(currentDir)
-            if (!dir.isDirectory) return@withContext emptyList()
-            dir.listFiles()
-                ?.asSequence()
-                ?.filter { it.isDirectory && !it.name.startsWith(".") }
-                ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-                ?.toList()
-                ?: emptyList()
-        }
-    }
-
-    val canGoUp = remember(currentDir, activeRoot) {
-        val current = File(currentDir)
-        currentDir != activeRoot && current.parentFile != null && currentDir.startsWith(activeRoot)
-    }
-
-    MonolithDialog(
-        onDismissRequest = onDismiss,
-        title = "Zielordner wählen",
-        wide = true,
-        dismissLabel = "Abbrechen",
-        onDismissClick = onDismiss,
-        confirmLabel = "Diesen Ordner wählen",
-        onConfirmClick = { onSelectDirectory(currentDir) },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MonolithFilterChip(
-                selected = activeRoot == defaultRootDir,
-                shape = LocalMonolithButtonShape.current,
-                onClick = {
-                    MonolithHaptics.pathChipNav(context, view)
-                    activeRoot = defaultRootDir
-                    currentDir = defaultRootDir
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Storage,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                label = { Text("Intern") },
-            )
-            externalVolumes.forEach { vol ->
-                MonolithFilterChip(
-                    selected = activeRoot == vol.rootPath,
-                    shape = LocalMonolithButtonShape.current,
-                    onClick = {
-                        MonolithHaptics.pathChipNav(context, view)
-                        activeRoot = vol.rootPath
-                        currentDir = vol.rootPath
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (vol.kind == ExternalVolumeKind.USB) {
-                                Icons.Outlined.Usb
-                            } else {
-                                Icons.Outlined.SdStorage
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text(vol.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (canGoUp) {
-                IconButton(
-                    onClick = {
-                        File(currentDir).parentFile?.let { currentDir = it.absolutePath }
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Übergeordneter Ordner")
-                }
-            }
-            Text(
-                text = if (currentDir == activeRoot) "/" else currentDir.removePrefix(activeRoot),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = {
-                    newFolderName = ""
-                    showCreateFolder = !showCreateFolder
-                },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Outlined.CreateNewFolder, contentDescription = "Neuer Ordner")
-            }
-        }
-
-        AnimatedVisibility(visible = showCreateFolder) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = newFolderName,
-                    onValueChange = { newFolderName = it },
-                    label = { Text("Ordnername") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = {
-                        val trimmed = newFolderName.trim()
-                        if (trimmed.isNotEmpty() && !trimmed.contains('/') && !trimmed.contains('\\')) {
-                            val dir = File(currentDir, trimmed)
-                            if (dir.mkdirs() || dir.isDirectory) {
-                                currentDir = dir.absolutePath
-                                showCreateFolder = false
-                                reloadTick++
-                            }
-                        }
-                    },
-                ) {
-                    Icon(Icons.Outlined.Check, contentDescription = "Erstellen")
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 180.dp, max = 320.dp),
-            shape = CutCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            if (subDirs.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Keine Unterordner.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                ) {
-                    items(subDirs, key = { it.absolutePath }) { dir ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { currentDir = dir.absolutePath }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = dir.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    }
-                }
-            }
         }
     }
 }

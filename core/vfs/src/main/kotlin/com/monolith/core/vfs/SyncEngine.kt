@@ -8,6 +8,7 @@ import com.monolith.core.model.SyncPlanItem
 import com.monolith.core.model.SyncRule
 import com.monolith.core.model.SyncSummary
 import com.monolith.core.model.VfsNode
+import com.monolith.core.model.locationTypeForPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,8 +28,8 @@ class SyncEngine(private val context: Context) {
     private val driveProvider = GoogleDriveVfsProvider(context.applicationContext)
     private val smbProvider = SmbVfsProvider(context.applicationContext)
 
-    private fun remoteProvider(rule: SyncRule): VfsProvider =
-        if (rule.remoteLocationType == LocationType.SMB || rule.remotePath.startsWith("smb://")) {
+    private fun remoteProviderFor(type: LocationType, path: String): VfsProvider =
+        if (type == LocationType.SMB || path.startsWith("smb://")) {
             smbProvider
         } else {
             driveProvider
@@ -36,26 +37,21 @@ class SyncEngine(private val context: Context) {
 
     suspend fun preview(rule: SyncRule): Result<SyncPreviewResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val localDir = File(rule.localPath)
-            if (!localDir.exists() || !localDir.isDirectory) {
-                throw IllegalStateException("Lokaler Ordner existiert nicht: ${rule.localPath}")
-            }
-            val provider = remoteProvider(rule)
-            val localFiles = scanLocalFiles(localDir, rule.includeSubfolders, rule.ignoreHidden)
-            val remoteScan = scanRemoteFiles(provider, rule.remotePath, rule.includeSubfolders, rule.ignoreHidden)
+            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
+            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
             val snapshot = SyncRuleStore.loadSnapshot(context, rule.id)
             val plan = SyncDiffPlanner.plan(
                 rule = rule,
-                localFiles = localFiles,
-                remoteFiles = remoteScan.entries,
+                sourceFiles = sourceScan.entries,
+                targetFiles = targetScan.entries,
                 lastSnapshot = snapshot,
             )
             val totalBytes = plan.sumOf { item ->
                 when (item.action) {
-                    SyncActionType.UPLOAD_NEW,
-                    SyncActionType.UPLOAD_UPDATE,
-                    SyncActionType.DOWNLOAD_NEW,
-                    SyncActionType.DOWNLOAD_UPDATE,
+                    SyncActionType.COPY_TO_TARGET_NEW,
+                    SyncActionType.COPY_TO_TARGET_UPDATE,
+                    SyncActionType.COPY_TO_SOURCE_NEW,
+                    SyncActionType.COPY_TO_SOURCE_UPDATE,
                     -> item.sizeBytes.coerceAtLeast(0L)
                     else -> 0L
                 }
@@ -75,53 +71,62 @@ class SyncEngine(private val context: Context) {
             )
         }
         try {
-            val localDir = File(rule.localPath)
-            if (!localDir.exists() || !localDir.isDirectory) {
-                val msg = "Lokaler Ordner existiert nicht: ${rule.localPath}"
-                SyncRuleStore.updateRuleStatus(context, rule.id, System.currentTimeMillis(), "", msg)
-                return@withContext Result.failure(IllegalStateException(msg))
-            }
-            val provider = remoteProvider(rule)
-            val isSmb = rule.remoteLocationType == LocationType.SMB || rule.remotePath.startsWith("smb://")
             onProgress?.invoke("Ordner werden verglichen…", 0L, 1L)
+            val sourceType = locationTypeForPath(rule.sourcePath)
+            val targetType = locationTypeForPath(rule.targetPath)
 
-            val localFiles = scanLocalFiles(localDir, rule.includeSubfolders, rule.ignoreHidden)
-            val remoteScan = scanRemoteFiles(provider, rule.remotePath, rule.includeSubfolders, rule.ignoreHidden)
+            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
+            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
             val snapshot = SyncRuleStore.loadSnapshot(context, rule.id)
             val plan = SyncDiffPlanner.plan(
                 rule = rule,
-                localFiles = localFiles,
-                remoteFiles = remoteScan.entries,
+                sourceFiles = sourceScan.entries,
+                targetFiles = targetScan.entries,
                 lastSnapshot = snapshot,
             )
 
-            val requiredDownloadBytes = plan.sumOf { item ->
-                when (item.action) {
-                    SyncActionType.DOWNLOAD_NEW,
-                    SyncActionType.DOWNLOAD_UPDATE,
-                    -> item.sizeBytes.coerceAtLeast(0L)
-                    else -> 0L
+            // Freien Speicher für lokale Ziele/Quellen prüfen.
+            if (targetType == LocationType.LOCAL) {
+                val needed = plan.sumOf {
+                    if (it.action == SyncActionType.COPY_TO_TARGET_NEW || it.action == SyncActionType.COPY_TO_TARGET_UPDATE) {
+                        it.sizeBytes.coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
                 }
+                ensureLocalFreeSpace(File(rule.targetPath), needed)
             }
-            ensureLocalFreeSpace(localDir, requiredDownloadBytes)
+            if (sourceType == LocationType.LOCAL) {
+                val needed = plan.sumOf {
+                    if (it.action == SyncActionType.COPY_TO_SOURCE_NEW || it.action == SyncActionType.COPY_TO_SOURCE_UPDATE) {
+                        it.sizeBytes.coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                }
+                ensureLocalFreeSpace(File(rule.sourcePath), needed)
+            }
 
             val totalBytes = plan.sumOf { item ->
                 when (item.action) {
-                    SyncActionType.UPLOAD_NEW,
-                    SyncActionType.UPLOAD_UPDATE,
-                    SyncActionType.DOWNLOAD_NEW,
-                    SyncActionType.DOWNLOAD_UPDATE,
+                    SyncActionType.COPY_TO_TARGET_NEW,
+                    SyncActionType.COPY_TO_TARGET_UPDATE,
+                    SyncActionType.COPY_TO_SOURCE_NEW,
+                    SyncActionType.COPY_TO_SOURCE_UPDATE,
                     -> item.sizeBytes.coerceAtLeast(1L)
                     else -> 0L
                 }
             }.coerceAtLeast(1L)
 
-            val remoteFolderCache = remoteScan.folderPaths.toMutableMap()
-            val remoteNodeByRel = remoteScan.nodes.toMutableMap()
+            val sourceFolderCache = sourceScan.folderPaths.toMutableMap()
+            val targetFolderCache = targetScan.folderPaths.toMutableMap()
+            val sourceNodeByRel = sourceScan.nodes.toMutableMap()
+            val targetNodeByRel = targetScan.nodes.toMutableMap()
 
             var processedBytes = 0L
-            var uploaded = 0
-            var downloaded = 0
+            var copiedToTarget = 0
+            var copiedToSource = 0
+            var moved = 0
             var deleted = 0
             var skipped = 0
             var failed = 0
@@ -134,126 +139,96 @@ class SyncEngine(private val context: Context) {
 
                 val itemResult = runCatching {
                     when (item.action) {
-                        SyncActionType.UPLOAD_NEW, SyncActionType.UPLOAD_UPDATE -> {
-                            val localFile = File(localDir, item.relativePath)
-                            if (!localFile.isFile) {
-                                throw IllegalStateException("Lokale Datei fehlt: ${item.relativePath}")
-                            }
-                            val relParent = item.relativePath.substringBeforeLast('/', "")
-                            val targetFolderPath = ensureRemoteFolder(
-                                provider = provider,
-                                rootPath = rule.remotePath,
-                                relParent = relParent,
-                                folderCache = remoteFolderCache,
-                            )
-                            val existingRemote = remoteNodeByRel[item.relativePath]
-                            val expectedSize = localFile.length()
-                            var itemBytes = 0L
-                            val callback: (VfsTransferUpdate) -> Unit = { upd ->
-                                itemBytes += upd.bytesDelta
-                                onProgress?.invoke(fileName, (processedBytes + itemBytes).coerceAtMost(totalBytes), totalBytes)
-                            }
-                            if (isSmb) {
-                                smbProvider.uploadFile(
-                                    localFile = localFile,
-                                    targetFolderPath = targetFolderPath,
-                                    onProgress = callback,
-                                    overwrite = (item.action == SyncActionType.UPLOAD_UPDATE),
-                                ).getOrThrow()
-                            } else {
-                                driveProvider.uploadFile(
-                                    localFile = localFile,
-                                    targetFolderPath = targetFolderPath,
-                                    onProgress = callback,
-                                ).getOrThrow()
-                                if (item.action == SyncActionType.UPLOAD_UPDATE && existingRemote != null) {
-                                    // Alte Version auf Drive erst nach bestätigtem Upload entfernen.
-                                    val verified = verifyRemoteFileExistsWithSize(
-                                        provider = driveProvider,
-                                        targetFolderPath = targetFolderPath,
-                                        fileName = localFile.name,
-                                        expectedSize = expectedSize,
-                                        excludePath = existingRemote.path,
+                        SyncActionType.COPY_TO_TARGET_NEW,
+                        SyncActionType.COPY_TO_TARGET_UPDATE,
+                        -> {
+                            val transferredSize = copyItem(
+                                fromRoot = rule.sourcePath,
+                                fromType = sourceType,
+                                toRoot = rule.targetPath,
+                                toType = targetType,
+                                relativePath = item.relativePath,
+                                isUpdate = item.action == SyncActionType.COPY_TO_TARGET_UPDATE,
+                                fromNodes = sourceNodeByRel,
+                                toNodes = targetNodeByRel,
+                                toFolderCache = targetFolderCache,
+                                deleteSourceAfterTransfer = item.deleteSourceAfterTransfer,
+                                onItemBytes = { delta ->
+                                    onProgress?.invoke(
+                                        fileName,
+                                        (processedBytes + delta).coerceAtMost(totalBytes),
+                                        totalBytes,
                                     )
-                                    if (!verified) {
-                                        throw IllegalStateException("Upload nicht bestätigt, alte Version auf Drive behalten: ${item.relativePath}")
-                                    }
-                                    driveProvider.delete(listOf(existingRemote.path)).getOrThrow()
-                                }
-                            }
-                            processedBytes += expectedSize.coerceAtLeast(1L)
-                            uploaded++
-
-                            if (item.deleteSourceAfterTransfer) {
-                                val verified = verifyRemoteFileExistsWithSize(
-                                    provider = provider,
-                                    targetFolderPath = targetFolderPath,
-                                    fileName = localFile.name,
-                                    expectedSize = expectedSize,
-                                )
-                                if (verified && localFile.delete()) {
-                                    deleted++
-                                } else if (!verified) {
-                                    throw IllegalStateException("Upload nicht bestätigt, Quelldatei behalten: ${item.relativePath}")
-                                }
-                            }
+                                },
+                            )
+                            processedBytes += transferredSize.coerceAtLeast(1L)
+                            copiedToTarget++
+                            if (item.deleteSourceAfterTransfer) deleted++
                         }
 
-                        SyncActionType.DOWNLOAD_NEW, SyncActionType.DOWNLOAD_UPDATE -> {
-                            val remoteNode = remoteNodeByRel[item.relativePath]
-                                ?: throw IllegalStateException("Entfernte Datei fehlt: ${item.relativePath}")
-                            val destFile = File(localDir, item.relativePath)
-                            destFile.parentFile?.mkdirs()
-                            val expectedSize = remoteNode.sizeBytes
-                            var itemBytes = 0L
-                            val callback: (VfsTransferUpdate) -> Unit = { upd ->
-                                itemBytes += upd.bytesDelta
-                                onProgress?.invoke(fileName, (processedBytes + itemBytes).coerceAtMost(totalBytes), totalBytes)
-                            }
-                            if (isSmb) {
-                                smbProvider.downloadToFile(
-                                    path = remoteNode.path,
-                                    destFile = destFile,
-                                    onProgress = callback,
-                                    expectedSize = expectedSize,
-                                ).getOrThrow()
-                            } else {
-                                driveProvider.downloadToFile(
-                                    path = remoteNode.path,
-                                    destFile = destFile,
-                                    onProgress = callback,
-                                    expectedSize = expectedSize,
-                                ).getOrThrow()
-                            }
-                            if (remoteNode.lastModifiedMs > 0L) {
-                                runCatching { destFile.setLastModified(remoteNode.lastModifiedMs) }
-                            }
-                            processedBytes += expectedSize.coerceAtLeast(1L)
-                            downloaded++
-
-                            if (item.deleteSourceAfterTransfer) {
-                                val sizeMatches = destFile.isFile &&
-                                    (expectedSize < 0L || destFile.length() == expectedSize)
-                                if (sizeMatches) {
-                                    provider.delete(listOf(remoteNode.path)).getOrThrow()
-                                    deleted++
-                                } else {
-                                    throw IllegalStateException("Download nicht bestätigt, Quelldatei behalten: ${item.relativePath}")
-                                }
-                            }
+                        SyncActionType.COPY_TO_SOURCE_NEW,
+                        SyncActionType.COPY_TO_SOURCE_UPDATE,
+                        -> {
+                            val transferredSize = copyItem(
+                                fromRoot = rule.targetPath,
+                                fromType = targetType,
+                                toRoot = rule.sourcePath,
+                                toType = sourceType,
+                                relativePath = item.relativePath,
+                                isUpdate = item.action == SyncActionType.COPY_TO_SOURCE_UPDATE,
+                                fromNodes = targetNodeByRel,
+                                toNodes = sourceNodeByRel,
+                                toFolderCache = sourceFolderCache,
+                                deleteSourceAfterTransfer = item.deleteSourceAfterTransfer,
+                                onItemBytes = { delta ->
+                                    onProgress?.invoke(
+                                        fileName,
+                                        (processedBytes + delta).coerceAtMost(totalBytes),
+                                        totalBytes,
+                                    )
+                                },
+                            )
+                            processedBytes += transferredSize.coerceAtLeast(1L)
+                            copiedToSource++
+                            if (item.deleteSourceAfterTransfer) deleted++
                         }
 
-                        SyncActionType.DELETE_LOCAL -> {
-                            val localFile = File(localDir, item.relativePath)
-                            if (localFile.exists() && localFile.delete()) {
+                        SyncActionType.MOVE_IN_TARGET -> {
+                            val fromRel = item.fromRelativePath
+                                ?: throw IllegalStateException("Alter Pfad fehlt: ${item.relativePath}")
+                            moveItemInSide(
+                                rootPath = rule.targetPath,
+                                type = targetType,
+                                fromRel = fromRel,
+                                toRel = item.relativePath,
+                                nodes = targetNodeByRel,
+                                folderCache = targetFolderCache,
+                            )
+                            moved++
+                        }
+
+                        SyncActionType.MOVE_IN_SOURCE -> {
+                            val fromRel = item.fromRelativePath
+                                ?: throw IllegalStateException("Alter Pfad fehlt: ${item.relativePath}")
+                            moveItemInSide(
+                                rootPath = rule.sourcePath,
+                                type = sourceType,
+                                fromRel = fromRel,
+                                toRel = item.relativePath,
+                                nodes = sourceNodeByRel,
+                                folderCache = sourceFolderCache,
+                            )
+                            moved++
+                        }
+
+                        SyncActionType.DELETE_SOURCE -> {
+                            if (deleteItemInSide(rule.sourcePath, sourceType, item.relativePath, sourceNodeByRel)) {
                                 deleted++
                             }
                         }
 
-                        SyncActionType.DELETE_REMOTE -> {
-                            val remoteNode = remoteNodeByRel[item.relativePath]
-                            if (remoteNode != null) {
-                                provider.delete(listOf(remoteNode.path)).getOrThrow()
+                        SyncActionType.DELETE_TARGET -> {
+                            if (deleteItemInSide(rule.targetPath, targetType, item.relativePath, targetNodeByRel)) {
                                 deleted++
                             }
                         }
@@ -271,27 +246,24 @@ class SyncEngine(private val context: Context) {
                 }
             }
 
-            if (isSmb) {
-                smbProvider.invalidateTree(rule.remotePath)
-            } else {
-                driveProvider.invalidatePaths(remoteFolderCache.values)
-                driveProvider.invalidateCache(rule.remotePath)
-            }
+            invalidateSide(rule.sourcePath, sourceType, sourceFolderCache.values)
+            invalidateSide(rule.targetPath, targetType, targetFolderCache.values)
 
-            val updatedLocal = scanLocalFiles(localDir, rule.includeSubfolders, rule.ignoreHidden)
-            val updatedRemote = scanRemoteFiles(provider, rule.remotePath, rule.includeSubfolders, rule.ignoreHidden)
+            val updatedSource = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
+            val updatedTarget = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
             val commonSnapshot = LinkedHashMap<String, SyncFileEntry>()
-            updatedLocal.forEach { (rel, l) ->
-                val r = updatedRemote.entries[rel]
-                if (r != null && SyncDiffPlanner.filesMatch(l, r)) {
-                    commonSnapshot[rel] = l
+            updatedSource.entries.forEach { (rel, s) ->
+                val t = updatedTarget.entries[rel]
+                if (t != null && SyncDiffPlanner.filesMatch(s, t)) {
+                    commonSnapshot[rel] = s
                 }
             }
             SyncRuleStore.saveSnapshot(context, rule.id, commonSnapshot)
 
             val summary = SyncSummary(
-                uploadedCount = uploaded,
-                downloadedCount = downloaded,
+                copiedToTargetCount = copiedToTarget,
+                copiedToSourceCount = copiedToSource,
+                movedCount = moved,
                 deletedCount = deleted,
                 skippedCount = skipped,
                 failedCount = failed,
@@ -317,6 +289,273 @@ class SyncEngine(private val context: Context) {
         }
     }
 
+    private suspend fun copyItem(
+        fromRoot: String,
+        fromType: LocationType,
+        toRoot: String,
+        toType: LocationType,
+        relativePath: String,
+        isUpdate: Boolean,
+        fromNodes: MutableMap<String, VfsNode>,
+        toNodes: MutableMap<String, VfsNode>,
+        toFolderCache: MutableMap<String, String>,
+        deleteSourceAfterTransfer: Boolean,
+        onItemBytes: (Long) -> Unit,
+    ): Long {
+        var tempFile: File? = null
+        try {
+            val sourceLocalFile: File
+            val expectedSize: Long
+            val sourceLastModifiedMs: Long
+
+            if (fromType == LocationType.LOCAL) {
+                val f = File(fromRoot, relativePath)
+                if (!f.isFile) throw IllegalStateException("Quelldatei fehlt: $relativePath")
+                sourceLocalFile = f
+                expectedSize = f.length()
+                sourceLastModifiedMs = f.lastModified()
+            } else {
+                val fromProvider = remoteProviderFor(fromType, fromRoot)
+                val remoteNode = fromNodes[relativePath]
+                    ?: throw IllegalStateException("Quelldatei fehlt: $relativePath")
+                expectedSize = remoteNode.sizeBytes
+                sourceLastModifiedMs = remoteNode.lastModifiedMs
+
+                if (toType == LocationType.LOCAL) {
+                    val destFile = File(toRoot, relativePath)
+                    destFile.parentFile?.mkdirs()
+                    var itemBytes = 0L
+                    val callback: (VfsTransferUpdate) -> Unit = { upd ->
+                        itemBytes += upd.bytesDelta
+                        onItemBytes(itemBytes)
+                    }
+                    when (fromProvider) {
+                        is SmbVfsProvider -> fromProvider.downloadToFile(
+                            path = remoteNode.path,
+                            destFile = destFile,
+                            onProgress = callback,
+                            expectedSize = expectedSize,
+                        ).getOrThrow()
+                        is GoogleDriveVfsProvider -> fromProvider.downloadToFile(
+                            path = remoteNode.path,
+                            destFile = destFile,
+                            onProgress = callback,
+                            expectedSize = expectedSize,
+                        ).getOrThrow()
+                        else -> throw IllegalStateException("Unbekannter Quell-Provider.")
+                    }
+                    if (sourceLastModifiedMs > 0L) {
+                        runCatching { destFile.setLastModified(sourceLastModifiedMs) }
+                    }
+                    if (deleteSourceAfterTransfer) {
+                        val sizeMatches = destFile.isFile && (expectedSize < 0L || destFile.length() == expectedSize)
+                        if (!sizeMatches) {
+                            throw IllegalStateException("Übertragung nicht bestätigt, Quelldatei behalten: $relativePath")
+                        }
+                        fromProvider.delete(listOf(remoteNode.path)).getOrThrow()
+                    }
+                    return expectedSize.coerceAtLeast(0L)
+                }
+
+                // Remote -> Remote: über temporäre Cache-Datei streamen.
+                val stagingDir = File(context.cacheDir, "sync_staging").apply { mkdirs() }
+                val tmp = File(stagingDir, relativePath.substringAfterLast('/'))
+                tempFile = tmp
+                var downloadBytes = 0L
+                val dlCallback: (VfsTransferUpdate) -> Unit = { upd ->
+                    downloadBytes += upd.bytesDelta
+                    onItemBytes(downloadBytes / 2L)
+                }
+                when (fromProvider) {
+                    is SmbVfsProvider -> fromProvider.downloadToFile(remoteNode.path, tmp, dlCallback, expectedSize).getOrThrow()
+                    is GoogleDriveVfsProvider -> fromProvider.downloadToFile(remoteNode.path, tmp, dlCallback, expectedSize).getOrThrow()
+                    else -> throw IllegalStateException("Unbekannter Quell-Provider.")
+                }
+                sourceLocalFile = tmp
+            }
+
+            if (toType == LocationType.LOCAL) {
+                val destFile = File(toRoot, relativePath)
+                destFile.parentFile?.mkdirs()
+                sourceLocalFile.copyTo(destFile, overwrite = true)
+                if (sourceLastModifiedMs > 0L) {
+                    runCatching { destFile.setLastModified(sourceLastModifiedMs) }
+                }
+                onItemBytes(expectedSize.coerceAtLeast(0L))
+                if (deleteSourceAfterTransfer) {
+                    val sizeMatches = destFile.isFile && destFile.length() == expectedSize
+                    if (!sizeMatches) {
+                        throw IllegalStateException("Übertragung nicht bestätigt, Quelldatei behalten: $relativePath")
+                    }
+                    if (!sourceLocalFile.delete()) {
+                        throw IllegalStateException("Quelldatei konnte nicht gelöscht werden: $relativePath")
+                    }
+                }
+                return expectedSize.coerceAtLeast(0L)
+            }
+
+            // Ziel ist Remote (SMB oder Google Drive).
+            val toProvider = remoteProviderFor(toType, toRoot)
+            val relParent = relativePath.substringBeforeLast('/', "")
+            val targetFolderPath = ensureRemoteFolder(
+                provider = toProvider,
+                rootPath = toRoot,
+                relParent = relParent,
+                folderCache = toFolderCache,
+            )
+            val existingRemote = toNodes[relativePath]
+            var uploadBytes = 0L
+            val upCallback: (VfsTransferUpdate) -> Unit = { upd ->
+                uploadBytes += upd.bytesDelta
+                onItemBytes(if (tempFile != null) expectedSize / 2L + uploadBytes / 2L else uploadBytes)
+            }
+            when (toProvider) {
+                is SmbVfsProvider -> toProvider.uploadFile(
+                    localFile = sourceLocalFile,
+                    targetFolderPath = targetFolderPath,
+                    onProgress = upCallback,
+                    overwrite = isUpdate,
+                ).getOrThrow()
+                is GoogleDriveVfsProvider -> {
+                    toProvider.uploadFile(
+                        localFile = sourceLocalFile,
+                        targetFolderPath = targetFolderPath,
+                        onProgress = upCallback,
+                    ).getOrThrow()
+                    if (isUpdate && existingRemote != null) {
+                        val verified = verifyRemoteFileExistsWithSize(
+                            provider = toProvider,
+                            targetFolderPath = targetFolderPath,
+                            fileName = sourceLocalFile.name,
+                            expectedSize = sourceLocalFile.length(),
+                            excludePath = existingRemote.path,
+                        )
+                        if (!verified) {
+                            throw IllegalStateException("Upload nicht bestätigt, alte Version auf Drive behalten: $relativePath")
+                        }
+                        toProvider.delete(listOf(existingRemote.path)).getOrThrow()
+                    }
+                }
+                else -> throw IllegalStateException("Unbekannter Ziel-Provider.")
+            }
+
+            if (deleteSourceAfterTransfer) {
+                val verified = verifyRemoteFileExistsWithSize(
+                    provider = toProvider,
+                    targetFolderPath = targetFolderPath,
+                    fileName = sourceLocalFile.name,
+                    expectedSize = sourceLocalFile.length(),
+                )
+                if (!verified) {
+                    throw IllegalStateException("Upload nicht bestätigt, Quelldatei behalten: $relativePath")
+                }
+                if (fromType == LocationType.LOCAL) {
+                    if (!sourceLocalFile.delete()) {
+                        throw IllegalStateException("Quelldatei konnte nicht gelöscht werden: $relativePath")
+                    }
+                } else {
+                    val fromProvider = remoteProviderFor(fromType, fromRoot)
+                    val remoteNode = fromNodes[relativePath]
+                    if (remoteNode != null) {
+                        fromProvider.delete(listOf(remoteNode.path)).getOrThrow()
+                    }
+                }
+            }
+            return sourceLocalFile.length().coerceAtLeast(0L)
+        } finally {
+            tempFile?.delete()
+        }
+    }
+
+    private suspend fun moveItemInSide(
+        rootPath: String,
+        type: LocationType,
+        fromRel: String,
+        toRel: String,
+        nodes: MutableMap<String, VfsNode>,
+        folderCache: MutableMap<String, String>,
+    ) {
+        if (type == LocationType.LOCAL) {
+            val fromFile = File(rootPath, fromRel)
+            val toFile = File(rootPath, toRel)
+            if (!fromFile.exists()) {
+                throw IllegalStateException("Datei zum Verschieben fehlt: $fromRel")
+            }
+            toFile.parentFile?.mkdirs()
+            if (!fromFile.renameTo(toFile)) {
+                fromFile.copyTo(toFile, overwrite = true)
+                val mtime = fromFile.lastModified()
+                if (mtime > 0L) runCatching { toFile.setLastModified(mtime) }
+                fromFile.delete()
+            }
+            return
+        }
+
+        val provider = remoteProviderFor(type, rootPath)
+        val existingNode = nodes[fromRel]
+            ?: throw IllegalStateException("Datei zum Verschieben fehlt: $fromRel")
+        val oldParent = fromRel.substringBeforeLast('/', "")
+        val newParent = toRel.substringBeforeLast('/', "")
+        val oldName = fromRel.substringAfterLast('/')
+        val newName = toRel.substringAfterLast('/')
+
+        val targetFolderPath = ensureRemoteFolder(
+            provider = provider,
+            rootPath = rootPath,
+            relParent = newParent,
+            folderCache = folderCache,
+        )
+
+        var currentPath = existingNode.path
+        if (oldParent != newParent) {
+            provider.move(listOf(currentPath), targetFolderPath).getOrThrow()
+            val movedNode = listForceRefresh(provider, targetFolderPath)
+                .firstOrNull { !it.isDirectory && it.name == oldName }
+                ?: throw IllegalStateException("Verschobene Datei im Zielordner nicht gefunden: $toRel")
+            currentPath = movedNode.path
+        }
+        if (oldName != newName) {
+            provider.rename(currentPath, newName).getOrThrow()
+            val renamedNode = listForceRefresh(provider, targetFolderPath)
+                .firstOrNull { !it.isDirectory && it.name == newName }
+            if (renamedNode != null) {
+                nodes[toRel] = renamedNode
+            }
+        } else {
+            nodes[toRel] = existingNode.copy(path = currentPath)
+        }
+        nodes.remove(fromRel)
+    }
+
+    private suspend fun deleteItemInSide(
+        rootPath: String,
+        type: LocationType,
+        relativePath: String,
+        nodes: MutableMap<String, VfsNode>,
+    ): Boolean {
+        if (type == LocationType.LOCAL) {
+            val file = File(rootPath, relativePath)
+            return file.exists() && file.delete()
+        }
+        val provider = remoteProviderFor(type, rootPath)
+        val node = nodes[relativePath] ?: return false
+        provider.delete(listOf(node.path)).getOrThrow()
+        nodes.remove(relativePath)
+        return true
+    }
+
+    private fun invalidateSide(rootPath: String, type: LocationType, cachedFolders: Collection<String>) {
+        when (type) {
+            LocationType.SMB -> smbProvider.invalidateTree(rootPath)
+            LocationType.GOOGLE_DRIVE -> {
+                driveProvider.invalidatePaths(cachedFolders)
+                driveProvider.invalidateCache(rootPath)
+            }
+            LocationType.LOCAL -> Unit
+            else -> Unit
+        }
+    }
+
     private suspend fun verifyRemoteFileExistsWithSize(
         provider: VfsProvider,
         targetFolderPath: String,
@@ -324,11 +563,7 @@ class SyncEngine(private val context: Context) {
         expectedSize: Long,
         excludePath: String? = null,
     ): Boolean {
-        val children = when (provider) {
-            is GoogleDriveVfsProvider -> provider.list(targetFolderPath, showHidden = true, forceRefresh = true)
-            is SmbVfsProvider -> provider.list(targetFolderPath, showHidden = true, forceRefresh = true)
-            else -> provider.list(targetFolderPath, showHidden = true)
-        }
+        val children = listForceRefresh(provider, targetFolderPath)
         return children.any { node ->
             !node.isDirectory &&
                 (excludePath == null || node.path != excludePath) &&
@@ -380,6 +615,34 @@ class SyncEngine(private val context: Context) {
         else -> provider.list(path, showHidden = true)
     }
 
+    private data class SideScanResult(
+        val entries: Map<String, SyncFileEntry>,
+        val nodes: Map<String, VfsNode>,
+        val folderPaths: Map<String, String>,
+    )
+
+    private suspend fun scanSide(
+        rootPath: String,
+        includeSubfolders: Boolean,
+        ignoreHidden: Boolean,
+        label: String,
+    ): SideScanResult {
+        val type = locationTypeForPath(rootPath)
+        if (type == LocationType.LOCAL) {
+            val dir = File(rootPath)
+            if (!dir.exists() || !dir.isDirectory) {
+                throw IllegalStateException("$label existiert nicht: $rootPath")
+            }
+            return SideScanResult(
+                entries = scanLocalFiles(dir, includeSubfolders, ignoreHidden),
+                nodes = emptyMap(),
+                folderPaths = emptyMap(),
+            )
+        }
+        val provider = remoteProviderFor(type, rootPath)
+        return scanRemoteFiles(provider, rootPath, includeSubfolders, ignoreHidden)
+    }
+
     private fun scanLocalFiles(
         rootDir: File,
         includeSubfolders: Boolean,
@@ -406,18 +669,12 @@ class SyncEngine(private val context: Context) {
         return entries
     }
 
-    private data class RemoteScanResult(
-        val entries: Map<String, SyncFileEntry>,
-        val nodes: Map<String, VfsNode>,
-        val folderPaths: Map<String, String>,
-    )
-
     private suspend fun scanRemoteFiles(
         provider: VfsProvider,
         rootPath: String,
         includeSubfolders: Boolean,
         ignoreHidden: Boolean,
-    ): RemoteScanResult {
+    ): SideScanResult {
         val entries = LinkedHashMap<String, SyncFileEntry>()
         val nodes = LinkedHashMap<String, VfsNode>()
         val folderPaths = LinkedHashMap<String, String>()
@@ -446,7 +703,7 @@ class SyncEngine(private val context: Context) {
         }
 
         walk(rootPath, "")
-        return RemoteScanResult(entries, nodes, folderPaths)
+        return SideScanResult(entries, nodes, folderPaths)
     }
 
     companion object {

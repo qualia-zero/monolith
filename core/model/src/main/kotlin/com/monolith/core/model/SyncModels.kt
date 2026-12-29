@@ -1,15 +1,15 @@
 package com.monolith.core.model
 
-enum class SyncDirection {
-    UPLOAD_ONLY,
-    DOWNLOAD_ONLY,
-    TWO_WAY,
+fun locationTypeForPath(path: String): LocationType = when {
+    path.startsWith("smb://") -> LocationType.SMB
+    path.startsWith("gdrive://") -> LocationType.GOOGLE_DRIVE
+    else -> LocationType.LOCAL
 }
 
 enum class SyncConflictStrategy {
     NEWEST_WINS,
-    LOCAL_WINS,
-    REMOTE_WINS,
+    SOURCE_WINS,
+    TARGET_WINS,
     SKIP,
 }
 
@@ -23,10 +23,11 @@ enum class SyncScheduleInterval {
 data class SyncRule(
     val id: String,
     val name: String,
-    val localPath: String,
-    val remotePath: String,
-    val remoteLocationType: LocationType,
-    val direction: SyncDirection = SyncDirection.UPLOAD_ONLY,
+    val sourcePath: String,
+    val targetPath: String,
+    val sourceLocationType: LocationType = locationTypeForPath(sourcePath),
+    val targetLocationType: LocationType = locationTypeForPath(targetPath),
+    val twoWay: Boolean = false,
     val conflictStrategy: SyncConflictStrategy = SyncConflictStrategy.NEWEST_WINS,
     val deleteMissing: Boolean = false,
     val deleteSourceAfterSync: Boolean = false,
@@ -47,12 +48,14 @@ data class SyncFileEntry(
 )
 
 enum class SyncActionType {
-    UPLOAD_NEW,
-    UPLOAD_UPDATE,
-    DOWNLOAD_NEW,
-    DOWNLOAD_UPDATE,
-    DELETE_LOCAL,
-    DELETE_REMOTE,
+    COPY_TO_TARGET_NEW,
+    COPY_TO_TARGET_UPDATE,
+    COPY_TO_SOURCE_NEW,
+    COPY_TO_SOURCE_UPDATE,
+    MOVE_IN_TARGET,
+    MOVE_IN_SOURCE,
+    DELETE_SOURCE,
+    DELETE_TARGET,
     CONFLICT_SKIP,
 }
 
@@ -60,13 +63,15 @@ data class SyncPlanItem(
     val action: SyncActionType,
     val relativePath: String,
     val sizeBytes: Long,
+    val fromRelativePath: String? = null,
     val deleteSourceAfterTransfer: Boolean = false,
     val reason: String = "",
 )
 
 data class SyncSummary(
-    val uploadedCount: Int = 0,
-    val downloadedCount: Int = 0,
+    val copiedToTargetCount: Int = 0,
+    val copiedToSourceCount: Int = 0,
+    val movedCount: Int = 0,
     val deletedCount: Int = 0,
     val skippedCount: Int = 0,
     val failedCount: Int = 0,
@@ -74,8 +79,9 @@ data class SyncSummary(
 ) {
     fun toDisplaySummary(): String {
         val parts = mutableListOf<String>()
-        if (uploadedCount > 0) parts.add("$uploadedCount hochgeladen")
-        if (downloadedCount > 0) parts.add("$downloadedCount heruntergeladen")
+        if (copiedToTargetCount > 0) parts.add("$copiedToTargetCount zum Ziel")
+        if (copiedToSourceCount > 0) parts.add("$copiedToSourceCount zur Quelle")
+        if (movedCount > 0) parts.add("$movedCount verschoben")
         if (deletedCount > 0) parts.add("$deletedCount gelöscht")
         if (skippedCount > 0) parts.add("$skippedCount übersprungen")
         if (failedCount > 0) parts.add("$failedCount fehlgeschlagen")
