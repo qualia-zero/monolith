@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -495,37 +497,57 @@ fun SyncScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items.take(100).forEach { item ->
-                                    val badge = when {
+                                    val isDelete = item.action == SyncActionType.DELETE_LOCAL ||
+                                        item.action == SyncActionType.DELETE_REMOTE
+                                    val badgeColor = if (isDelete) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                    val (badgeIcon, badgeText) = when {
                                         item.deleteSourceAfterTransfer &&
                                             (item.action == SyncActionType.UPLOAD_NEW || item.action == SyncActionType.UPLOAD_UPDATE) ->
-                                            "↑ Verschieben"
+                                            Icons.Outlined.ArrowUpward to "Verschieben"
                                         item.deleteSourceAfterTransfer &&
                                             (item.action == SyncActionType.DOWNLOAD_NEW || item.action == SyncActionType.DOWNLOAD_UPDATE) ->
-                                            "↓ Verschieben"
+                                            Icons.Outlined.ArrowDownward to "Verschieben"
                                         item.action == SyncActionType.UPLOAD_NEW || item.action == SyncActionType.UPLOAD_UPDATE ->
-                                            "↑ Hochladen"
+                                            Icons.Outlined.ArrowUpward to "Hochladen"
                                         item.action == SyncActionType.DOWNLOAD_NEW || item.action == SyncActionType.DOWNLOAD_UPDATE ->
-                                            "↓ Herunterladen"
-                                        item.action == SyncActionType.DELETE_LOCAL -> "× Lokal löschen"
-                                        item.action == SyncActionType.DELETE_REMOTE -> "× ${remoteShortLabel(rule.remotePath)} löschen"
-                                        else -> "• Überspringen"
+                                            Icons.Outlined.ArrowDownward to "Herunterladen"
+                                        item.action == SyncActionType.DELETE_LOCAL -> null to "× Lokal löschen"
+                                        item.action == SyncActionType.DELETE_REMOTE -> null to "× ${remoteShortLabel(rule.remotePath)} löschen"
+                                        else -> null to "• Überspringen"
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.Top,
                                     ) {
-                                        Text(
-                                            text = badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (item.action == SyncActionType.DELETE_LOCAL ||
-                                                item.action == SyncActionType.DELETE_REMOTE
+                                        if (badgeIcon != null) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             ) {
-                                                MaterialTheme.colorScheme.error
-                                            } else {
-                                                MaterialTheme.colorScheme.primary
-                                            },
-                                        )
+                                                Icon(
+                                                    imageVector = badgeIcon,
+                                                    contentDescription = null,
+                                                    tint = badgeColor,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                                Text(
+                                                    text = badgeText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = badgeColor,
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = badgeText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = badgeColor,
+                                            )
+                                        }
                                         Text(
                                             text = item.relativePath,
                                             style = MaterialTheme.typography.bodySmall,
@@ -578,11 +600,6 @@ private fun SyncRuleCard(
         SyncDirection.TWO_WAY -> Icons.Outlined.SyncAlt
     }
     val remoteShort = remoteShortLabel(rule.remotePath)
-    val directionChipText = when (rule.direction) {
-        SyncDirection.UPLOAD_ONLY -> "Lokal → $remoteShort"
-        SyncDirection.DOWNLOAD_ONLY -> "$remoteShort → Lokal"
-        SyncDirection.TWO_WAY -> "Zwei-Wege"
-    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -663,7 +680,57 @@ private fun SyncRuleCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SyncMetaBadge(directionChipText)
+                SyncMetaBadge {
+                    when (rule.direction) {
+                        SyncDirection.UPLOAD_ONLY -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "Lokal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = remoteShort,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SyncDirection.DOWNLOAD_ONLY -> Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = remoteShort,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "Lokal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        SyncDirection.TWO_WAY -> Text(
+                            text = "Zwei-Wege",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (rule.direction != SyncDirection.TWO_WAY && rule.deleteSourceAfterSync) {
                     SyncMetaBadge("Verschieben")
                 } else if (rule.deleteMissing) {
@@ -743,16 +810,24 @@ private fun SyncRuleCard(
 
 @Composable
 private fun SyncMetaBadge(text: String) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-    ) {
+    SyncMetaBadge {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
+    }
+}
+
+@Composable
+private fun SyncMetaBadge(content: @Composable () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+            content()
+        }
     }
 }
 

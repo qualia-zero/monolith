@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
@@ -1878,7 +1879,36 @@ fun ExplorerScreen(
                 val previewOrder = if (isCurrent) sortOrder else defaultSortOrderFor(option)
                 MonolithDialogOption(
                     label = sortByLabel(option),
-                    subtitle = sortOrderSubtitle(option, previewOrder),
+                    subtitle = if (option == SortBy.NAME || option == SortBy.TYPE) null else sortOrderSubtitle(option, previewOrder),
+                    subtitleContent = if (option == SortBy.NAME || option == SortBy.TYPE) {
+                        {
+                            val start = if (previewOrder == SortOrder.ASCENDING) "A" else "Z"
+                            val end = if (previewOrder == SortOrder.ASCENDING) "Z" else "A"
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = start,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = end,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     selected = isCurrent,
                     onClick = {
                         AppSettingsStore.update { current ->
@@ -1922,12 +1952,29 @@ fun ExplorerScreen(
                         },
                         shape = LocalMonolithButtonShape.current,
                         label = {
-                            Text(
-                                text = sortOrderChipLabel(sortBy, orderOption),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (sortBy == SortBy.NAME || sortBy == SortBy.TYPE) {
+                                val start = if (orderOption == SortOrder.ASCENDING) "A" else "Z"
+                                val end = if (orderOption == SortOrder.ASCENDING) "Z" else "A"
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(text = start, maxLines = 1, softWrap = false)
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(text = end, maxLines = 1, softWrap = false)
+                                }
+                            } else {
+                                Text(
+                                    text = sortOrderChipLabel(sortBy, orderOption),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         },
                     )
                 }
