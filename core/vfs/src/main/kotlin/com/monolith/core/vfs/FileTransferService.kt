@@ -46,6 +46,7 @@ data class TransferCompletionEvent(
     val isMove: Boolean,
     val count: Int,
     val errorMessage: String? = null,
+    val affectedPaths: List<String> = emptyList(),
 )
 
 class FileTransferService : Service() {
@@ -653,12 +654,21 @@ class FileTransferService : Service() {
                         }
                     }
                 }
-                val touchedDrive = job.destinationDir.startsWith("gdrive://") ||
-                    job.sources.any { it.startsWith("gdrive://") }
-                val touchedSmb = job.destinationDir.startsWith("smb://") ||
-                    job.sources.any { it.startsWith("smb://") }
-                if (touchedDrive) driveProvider.invalidateCache(null)
-                if (touchedSmb) smbProvider.invalidateCache(null)
+                if (!job.isCloudDownload) {
+                    if (job.destinationDir.startsWith("gdrive://")) {
+                        driveProvider.invalidateCache(job.destinationDir)
+                    } else if (job.destinationDir.startsWith("smb://")) {
+                        smbProvider.invalidateTree(job.destinationDir)
+                    }
+                    if (job.isMove) {
+                        job.sources.forEach { src ->
+                            if (src.startsWith("smb://")) {
+                                smbProvider.invalidateParentOf(src)
+                                smbProvider.invalidateTree(src)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -716,12 +726,21 @@ class FileTransferService : Service() {
             buildResultNotification(job.taskId, resultTitle, resultText),
         )
 
+        val affectedPaths = if (job.isCloudDownload) {
+            emptyList()
+        } else {
+            buildList {
+                add(job.destinationDir)
+                if (job.isMove) addAll(job.sources)
+            }
+        }
         _events.tryEmit(
             TransferCompletionEvent(
                 destinationDir = job.destinationDir,
                 isMove = job.isMove,
                 count = job.sources.size,
                 errorMessage = error?.message,
+                affectedPaths = affectedPaths,
             ),
         )
     }

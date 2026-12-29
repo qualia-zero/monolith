@@ -330,10 +330,22 @@ fun ExplorerScreen(
 
     LaunchedEffect(Unit) {
         FileTransferService.events.collect { event ->
-            driveProvider.invalidateCache(null)
-            smbProvider.invalidateCache(null)
-            forceRefreshNextLoad = true
-            refreshTrigger++
+            val currentNormalized = currentPath.trimEnd('/')
+            val affectsCurrent = event.affectedPaths.any { affected ->
+                val norm = affected.trimEnd('/')
+                norm == currentNormalized ||
+                    norm.startsWith("$currentNormalized/") ||
+                    currentNormalized.startsWith("$norm/")
+            }
+            if (affectsCurrent) {
+                when (activeLocation) {
+                    LocationType.GOOGLE_DRIVE -> driveProvider.invalidateCache(currentPath)
+                    LocationType.SMB -> smbProvider.invalidateCache(currentPath)
+                    else -> Unit
+                }
+                forceRefreshNextLoad = true
+                refreshTrigger++
+            }
             cacheVersionTick++
             if (event.errorMessage != null) {
                 snackbarHostState.showSnackbar(event.errorMessage ?: "Übertragung fehlgeschlagen.")
@@ -350,8 +362,8 @@ fun ExplorerScreen(
                 .onSuccess {
                     onSuccess()
                     when (activeLocation) {
-                        LocationType.GOOGLE_DRIVE -> driveProvider.invalidateCache(null)
-                        LocationType.SMB -> smbProvider.invalidateCache(null)
+                        LocationType.GOOGLE_DRIVE -> driveProvider.invalidateCache(currentPath)
+                        LocationType.SMB -> smbProvider.invalidateCache(currentPath)
                         else -> Unit
                     }
                     forceRefreshNextLoad = true

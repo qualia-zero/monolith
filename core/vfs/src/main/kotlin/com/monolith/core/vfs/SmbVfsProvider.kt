@@ -48,7 +48,6 @@ class SmbVfsProvider(
 
     override val locationType: LocationType = LocationType.SMB
 
-    private val memoryCache = ConcurrentHashMap<String, List<VfsNode>>()
     private val cacheDir by lazy {
         File(context.applicationContext.cacheDir, "smb_dir_cache").apply { mkdirs() }
     }
@@ -70,6 +69,27 @@ class SmbVfsProvider(
             val key = "$normalized|$hidden"
             memoryCache.remove(key)
             cacheFileForKey(key).delete()
+        }
+    }
+
+    fun invalidateTree(path: String) {
+        val normalized = path.trimEnd('/')
+        val keysToRemove = memoryCache.keys.filter { key ->
+            val cachedPath = key.substringBeforeLast('|')
+            cachedPath == normalized || cachedPath.startsWith("$normalized/")
+        }
+        keysToRemove.forEach { key ->
+            memoryCache.remove(key)
+            cacheFileForKey(key).delete()
+        }
+        invalidateCache(normalized)
+    }
+
+    fun invalidateParentOf(path: String) {
+        val trimmed = path.trimEnd('/')
+        val parent = trimmed.substringBeforeLast('/', "")
+        if (parent.startsWith(SmbPathParser.SCHEME_PREFIX, ignoreCase = true) && parent.length > SmbPathParser.SCHEME_PREFIX.length) {
+            invalidateCache(parent)
         }
     }
 
@@ -313,7 +333,8 @@ class SmbVfsProvider(
                 }
                 src.renameTo(dest)
             }
-            invalidateCache(null)
+            invalidateParentOf(path)
+            invalidateTree(path)
         }
 
     override suspend fun delete(paths: List<String>): Result<Unit> =
@@ -344,7 +365,10 @@ class SmbVfsProvider(
                     }
                 }
             }
-            invalidateCache(null)
+            paths.forEach { path ->
+                invalidateParentOf(path)
+                invalidateTree(path)
+            }
         }
 
     override suspend fun copy(
@@ -455,7 +479,11 @@ class SmbVfsProvider(
                     delete(listOf(sourcePath)).getOrThrow()
                 }
             }
-            invalidateCache(null)
+            invalidateTree(targetDir)
+            sourcePaths.forEach { src ->
+                invalidateParentOf(src)
+                invalidateTree(src)
+            }
         }
 
     suspend fun uploadFile(
@@ -1134,5 +1162,6 @@ class SmbVfsProvider(
     private companion object {
         const val TRANSFER_BUFFER_SIZE = 64 * 1024
         val contextPool = ConcurrentHashMap<String, CIFSContext>()
+        private val memoryCache = ConcurrentHashMap<String, List<VfsNode>>()
     }
 }

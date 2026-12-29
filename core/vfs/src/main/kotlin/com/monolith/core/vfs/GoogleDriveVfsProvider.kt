@@ -39,7 +39,6 @@ class GoogleDriveVfsProvider(
 
     override val locationType: LocationType = LocationType.GOOGLE_DRIVE
 
-    private val memoryCache = ConcurrentHashMap<String, List<VfsNode>>()
     private val cacheDir by lazy {
         File(context.applicationContext.cacheDir, "gdrive_dir_cache").apply { mkdirs() }
     }
@@ -69,6 +68,10 @@ class GoogleDriveVfsProvider(
             memoryCache.remove(key)
             cacheFileForKey(key).delete()
         }
+    }
+
+    fun invalidatePaths(paths: Iterable<String>) {
+        paths.forEach { if (it.startsWith(SCHEME_PREFIX)) invalidateCache(it) }
     }
 
     override suspend fun list(path: String, showHidden: Boolean): List<VfsNode> =
@@ -438,29 +441,40 @@ class GoogleDriveVfsProvider(
             val token = requireToken()
             val fileId = extractId(path)
             val body = JSONObject().put("name", trimmed)
-            executeJsonRequest(
-                urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}",
+            val res = executeJsonRequest(
+                urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}?fields=${urlEncode("parents")}",
                 method = "PATCH",
                 token = token,
                 body = body,
             )
-            invalidateCache(null)
+            invalidateParentsFromJson(res)
         }
 
     override suspend fun delete(paths: List<String>): Result<Unit> =
         runIoResult {
             val token = requireToken()
             val body = JSONObject().put("trashed", true)
+            val parentsToInvalidate = HashSet<String>()
+            var fallbackAll = false
             for (path in paths) {
                 val fileId = extractId(path)
-                executeJsonRequest(
-                    urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}",
+                val res = executeJsonRequest(
+                    urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}?fields=${urlEncode("parents")}",
                     method = "PATCH",
                     token = token,
                     body = body,
                 )
+                val parents = res.optJSONArray("parents")
+                if (parents != null && parents.length() > 0) {
+                    for (i in 0 until parents.length()) {
+                        val p = parents.optString(i)
+                        if (p.isNotEmpty()) parentsToInvalidate.add("$SCHEME_PREFIX$p")
+                    }
+                } else {
+                    fallbackAll = true
+                }
             }
-            invalidateCache(null)
+            if (fallbackAll) invalidateCache(null) else invalidatePaths(parentsToInvalidate)
         }
 
     override suspend fun copy(
@@ -479,7 +493,7 @@ class GoogleDriveVfsProvider(
                     uploadLocalNode(File(sourcePath), targetDir, onProgress)
                 }
             }
-            invalidateCache(null)
+            invalidateCache(targetDir)
         }
 
     override suspend fun move(
@@ -490,6 +504,7 @@ class GoogleDriveVfsProvider(
         runIoResult {
             val token = requireToken()
             val targetId = extractId(targetDir)
+            val affectedParents = HashSet<String>().apply { add(targetDir) }
             for (sourcePath in sourcePaths) {
                 currentCoroutineContext().ensureActive()
                 val fileId = extractId(sourcePath)
@@ -499,14 +514,16 @@ class GoogleDriveVfsProvider(
                     token = token,
                 )
                 val parentsArray = meta.optJSONArray("parents")
-                val oldParents = buildList {
+                val oldParentsList = buildList {
                     if (parentsArray != null) {
                         for (i in 0 until parentsArray.length()) {
                             val p = parentsArray.optString(i)
                             if (p.isNotEmpty()) add(p)
                         }
                     }
-                }.joinToString(",")
+                }
+                oldParentsList.forEach { affectedParents.add("$SCHEME_PREFIX$it") }
+                val oldParents = oldParentsList.joinToString(",")
 
                 val urlBuilder = StringBuilder("$FILES_ENDPOINT/${urlEncode(fileId)}")
                     .append("?addParents=").append(urlEncode(targetId))
@@ -528,8 +545,20 @@ class GoogleDriveVfsProvider(
                     ),
                 )
             }
+            invalidatePaths(affectedParents)
+        }
+
+    private fun invalidateParentsFromJson(json: JSONObject) {
+        val parents = json.optJSONArray("parents")
+        if (parents != null && parents.length() > 0) {
+            for (i in 0 until parents.length()) {
+                val p = parents.optString(i)
+                if (p.isNotEmpty()) invalidateCache("$SCHEME_PREFIX$p")
+            }
+        } else {
             invalidateCache(null)
         }
+    }
 
     private suspend fun copyDriveNode(
         token: String,
@@ -793,5 +822,6 @@ class GoogleDriveVfsProvider(
         const val READ_TIMEOUT_MS = 30_000
         const val TRANSFER_BUFFER_SIZE = 64 * 1024
         val DRIVE_EXIF_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
+        private val memoryCache = ConcurrentHashMap<String, List<VfsNode>>()
     }
 }

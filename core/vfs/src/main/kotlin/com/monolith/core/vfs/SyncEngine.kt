@@ -272,9 +272,10 @@ class SyncEngine(private val context: Context) {
             }
 
             if (isSmb) {
-                smbProvider.invalidateCache(null)
+                smbProvider.invalidateTree(rule.remotePath)
             } else {
-                driveProvider.invalidateCache(null)
+                driveProvider.invalidatePaths(remoteFolderCache.values)
+                driveProvider.invalidateCache(rule.remotePath)
             }
 
             val updatedLocal = scanLocalFiles(localDir, rule.includeSubfolders, rule.ignoreHidden)

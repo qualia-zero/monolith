@@ -9,6 +9,7 @@ import com.monolith.core.model.VfsNode
 import com.monolith.core.vfs.SmbVfsProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -23,12 +24,16 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal object CaptureDateExtractor {
     private const val MAX_REMOTE_HEADER_BYTES = 256 * 1024
+    private const val CACHE_FILE_NAME = "capture_date_cache.json"
     private val EXIF_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
     private val VIDEO_COMPACT_UTC_MS: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSSX")
     private val VIDEO_COMPACT_UTC: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmssX")
     private val VIDEO_COMPACT_PLAIN: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
 
     private val cache = ConcurrentHashMap<String, Long>()
+    @Volatile
+    private var loadedFromDisk = false
+    private val diskLock = Any()
 
     fun cacheKey(node: VfsNode): String = "${node.path}|${node.sizeBytes}|${node.lastModifiedMs}"
 
@@ -37,12 +42,49 @@ internal object CaptureDateExtractor {
         return cache[cacheKey(node)]
     }
 
+    private fun ensureLoaded(context: Context) {
+        if (loadedFromDisk) return
+        synchronized(diskLock) {
+            if (loadedFromDisk) return
+            val file = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+            if (file.isFile) {
+                runCatching {
+                    val obj = JSONObject(file.readText(Charsets.UTF_8))
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        cache[key] = obj.optLong(key, 0L)
+                    }
+                }
+            }
+            loadedFromDisk = true
+        }
+    }
+
+    private fun persistCache(context: Context) {
+        synchronized(diskLock) {
+            runCatching {
+                val obj = JSONObject()
+                cache.forEach { (key, value) -> obj.put(key, value) }
+                val target = File(context.applicationContext.filesDir, CACHE_FILE_NAME)
+                val temp = File(context.applicationContext.filesDir, "$CACHE_FILE_NAME.tmp")
+                temp.writeText(obj.toString(), Charsets.UTF_8)
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+            }
+        }
+    }
+
     suspend fun resolveForNodes(
         context: Context,
         nodes: List<VfsNode>,
     ): Map<String, Long> = withContext(Dispatchers.IO) {
+        ensureLoaded(context)
         val smbProvider by lazy { SmbVfsProvider(context.applicationContext) }
         val result = HashMap<String, Long>()
+        var dirty = false
         for (node in nodes) {
             if (node.isDirectory) continue
             if (node.category != FileCategory.IMAGE && node.category != FileCategory.VIDEO) continue
@@ -68,7 +110,9 @@ internal object CaptureDateExtractor {
             }.getOrDefault(0L)
             cache[key] = extracted
             result[node.path] = extracted
+            dirty = true
         }
+        if (dirty) persistCache(context)
         result
     }
 
