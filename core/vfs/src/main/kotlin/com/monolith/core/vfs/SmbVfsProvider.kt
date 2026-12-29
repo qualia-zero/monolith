@@ -5,15 +5,15 @@ import com.monolith.core.common.MimeNormalizer
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.LocationType
 import com.monolith.core.model.VfsNode
-import jcifs.CIFSContext
-import jcifs.config.PropertyConfiguration
-import jcifs.context.BaseContext
-import jcifs.smb.NtStatus
-import jcifs.smb.NtlmPasswordAuthenticator
-import jcifs.smb.SmbAuthException
-import jcifs.smb.SmbException
-import jcifs.smb.SmbFile
-import jcifs.smb.SmbRandomAccessFile
+import org.codelibs.jcifs.smb.CIFSContext
+import org.codelibs.jcifs.smb.config.PropertyConfiguration
+import org.codelibs.jcifs.smb.context.BaseContext
+import org.codelibs.jcifs.smb.impl.NtStatus
+import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator
+import org.codelibs.jcifs.smb.impl.SmbAuthException
+import org.codelibs.jcifs.smb.impl.SmbException
+import org.codelibs.jcifs.smb.impl.SmbFile
+import org.codelibs.jcifs.smb.impl.SmbRandomAccessFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -996,13 +996,14 @@ class SmbVfsProvider(
         ).joinToString("|")
         return contextPool.getOrPut(poolKey) {
             val props = Properties().apply {
-                put("jcifs.smb.client.minVersion", "SMB202")
-                put("jcifs.smb.client.maxVersion", "SMB311")
-                put("jcifs.smb.client.useSMB2Negotiation", "true")
-                put("jcifs.smb.client.dfs.disabled", "true")
-                put("jcifs.smb.client.connTimeout", "10000")
-                put("jcifs.smb.client.responseTimeout", "15000")
-                put("jcifs.smb.client.soTimeout", "20000")
+                put("jcifs.client.minVersion", "SMB202")
+                put("jcifs.client.maxVersion", "SMB311")
+                put("jcifs.client.useSMB2Negotiation", "true")
+                put("jcifs.client.encryptionEnabled", "true")
+                put("jcifs.client.dfs.disabled", "true")
+                put("jcifs.client.connTimeout", "10000")
+                put("jcifs.client.responseTimeout", "15000")
+                put("jcifs.client.soTimeout", "20000")
             }
             val base = BaseContext(PropertyConfiguration(props))
             val auth = when {
