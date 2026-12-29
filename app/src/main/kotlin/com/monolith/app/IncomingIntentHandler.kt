@@ -62,6 +62,7 @@ data class IncomingIntentPayload(
     val files: List<IncomingSharedFile> = emptyList(),
     val sharedUrls: List<String> = emptyList(),
     val hasSharedText: Boolean = false,
+    val sharedText: String? = null,
 )
 
 suspend fun resolveIncomingIntent(
@@ -85,17 +86,45 @@ suspend fun resolveIncomingIntent(
     val sharedUrls = textCandidates
         .flatMap { DownloaderCommandBuilder.parseUrls(it) }
         .distinct()
-    val hasSharedText = textCandidates.any { it.isNotBlank() }
+    val sharedText = textCandidates.firstOrNull { it.isNotBlank() }?.trim()
+    val hasSharedText = !sharedText.isNullOrBlank()
 
     if (resolvedFiles.isEmpty() && sharedUrls.isEmpty() && !hasSharedText) {
         return@withContext null
     }
 
+    val finalFiles = if (resolvedFiles.isEmpty() && sharedUrls.isEmpty() && sharedText != null) {
+        cleanupStaleIncomingCache(context.cacheDir)
+        val sessionDir = File(
+            File(context.cacheDir, INCOMING_CACHE_DIR),
+            System.currentTimeMillis().toString(),
+        )
+        if (!sessionDir.exists()) {
+            sessionDir.mkdirs()
+        }
+        val targetFile = resolveUniqueFile(sessionDir, "shared_text.txt")
+        val bytes = sharedText.toByteArray(Charsets.UTF_8)
+        targetFile.writeBytes(bytes)
+        listOf(
+            IncomingSharedFile(
+                file = targetFile,
+                displayName = targetFile.name,
+                mimeType = "text/plain",
+                sizeBytes = bytes.size.toLong(),
+                sourceUri = Uri.fromFile(targetFile),
+                isTempCache = true,
+            ),
+        )
+    } else {
+        resolvedFiles
+    }
+
     IncomingIntentPayload(
         action = action,
-        files = resolvedFiles,
+        files = finalFiles,
         sharedUrls = sharedUrls,
         hasSharedText = hasSharedText,
+        sharedText = sharedText,
     )
 }
 

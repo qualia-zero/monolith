@@ -101,6 +101,7 @@ private data class PendingOpenRequest(
     val node: VfsNode,
     val siblings: List<VfsNode>,
     val incomingFiles: List<IncomingSharedFile>? = null,
+    val sharedText: String? = null,
 )
 
 class MainActivity : ComponentActivity() {
@@ -462,7 +463,10 @@ class MainActivity : ComponentActivity() {
                 activeDestination = MainDestination.EXPLORER
             }
 
-            fun openIncomingFiles(files: List<IncomingSharedFile>) {
+            fun openIncomingFiles(
+                files: List<IncomingSharedFile>,
+                sharedText: String? = null,
+            ) {
                 val nodes = files.map { item ->
                     val mime = item.mimeType.ifBlank { MimeNormalizer.normalizeMime(item.displayName) }
                     val category = MimeNormalizer.categorize(
@@ -489,6 +493,7 @@ class MainActivity : ComponentActivity() {
                     node = firstNode,
                     siblings = siblings,
                     incomingFiles = files,
+                    sharedText = sharedText,
                 )
             }
 
@@ -589,20 +594,16 @@ class MainActivity : ComponentActivity() {
                         isResolvingExternalIntent = false
                     }
                     when {
-                        payload != null && payload.files.isNotEmpty() -> {
-                            openIncomingFiles(payload.files)
-                        }
                         payload != null && payload.sharedUrls.isNotEmpty() -> {
                             downloaderSharedUrlText = payload.sharedUrls.joinToString("\n")
                             downloaderSharedUrlNonce++
                             activeDestination = MainDestination.DOWNLOADER
                         }
-                        payload != null && payload.hasSharedText -> {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Kein gültiger Link zum Teilen gefunden.",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                        payload != null && payload.files.isNotEmpty() -> {
+                            openIncomingFiles(
+                                files = payload.files,
+                                sharedText = payload.sharedText,
+                            )
                         }
                         else -> {
                             Toast.makeText(
@@ -927,11 +928,18 @@ class MainActivity : ComponentActivity() {
                     OpenWithDialog(
                         node = request.node,
                         includeSaveOption = !request.incomingFiles.isNullOrEmpty(),
+                        includeDownloaderOption = !request.sharedText.isNullOrBlank(),
                         onDismiss = { pendingOpen = null },
                         onSelect = { option, always ->
                             pendingOpen = null
                             if (option.handlerId == HANDLER_SAVE_TO_FOLDER) {
                                 request.incomingFiles?.let { openSaveIncomingFilesPicker(it) }
+                                return@OpenWithDialog
+                            }
+                            if (option.handlerId == HANDLER_INTERNAL_DOWNLOADER) {
+                                downloaderSharedUrlText = request.sharedText.orEmpty()
+                                downloaderSharedUrlNonce++
+                                activeDestination = MainDestination.DOWNLOADER
                                 return@OpenWithDialog
                             }
                             if (always) {

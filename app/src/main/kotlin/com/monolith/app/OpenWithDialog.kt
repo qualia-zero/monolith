@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
@@ -60,6 +61,7 @@ internal const val HANDLER_INTERNAL_VIDEO = "internal:video"
 internal const val HANDLER_INTERNAL_AUDIO = "internal:audio"
 internal const val HANDLER_INTERNAL_TEXT = "internal:text"
 internal const val HANDLER_INTERNAL_ARCHIVE = "internal:archive"
+internal const val HANDLER_INTERNAL_DOWNLOADER = "internal:downloader"
 internal const val HANDLER_SAVE_TO_FOLDER = "internal:save_to_folder"
 
 internal data class OpenWithOption(
@@ -118,6 +120,7 @@ internal fun buildOpenWithOptions(
     context: Context,
     node: VfsNode,
     includeSaveOption: Boolean = false,
+    includeDownloaderOption: Boolean = false,
 ): List<OpenWithOption> {
     val options = mutableListOf<OpenWithOption>()
 
@@ -156,6 +159,14 @@ internal fun buildOpenWithOptions(
             iconVector = Icons.Outlined.FolderZip,
         )
         else -> Unit
+    }
+
+    if (includeDownloaderOption) {
+        options += OpenWithOption(
+            handlerId = HANDLER_INTERNAL_DOWNLOADER,
+            label = "Monolith-Downloader",
+            iconVector = Icons.Outlined.Download,
+        )
     }
 
     val pm = context.packageManager
@@ -222,12 +233,18 @@ internal fun buildOpenWithOptions(
 internal fun OpenWithDialog(
     node: VfsNode,
     includeSaveOption: Boolean = false,
+    includeDownloaderOption: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (option: OpenWithOption, always: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    val options = remember(node.path, includeSaveOption) {
-        buildOpenWithOptions(context, node, includeSaveOption = includeSaveOption)
+    val options = remember(node.path, includeSaveOption, includeDownloaderOption) {
+        buildOpenWithOptions(
+            context = context,
+            node = node,
+            includeSaveOption = includeSaveOption,
+            includeDownloaderOption = includeDownloaderOption,
+        )
     }
     var selected by remember(node.path, options) { mutableStateOf(options.firstOrNull()) }
     val ext = remember(node.path) { resolveFileExtension(node) }
@@ -314,7 +331,8 @@ internal fun OpenWithDialog(
 
         val alwaysEnabled = selected != null &&
             ext.isNotEmpty() &&
-            selected?.handlerId != HANDLER_SAVE_TO_FOLDER
+            selected?.handlerId != HANDLER_SAVE_TO_FOLDER &&
+            selected?.handlerId != HANDLER_INTERNAL_DOWNLOADER
         Row(
             modifier = Modifier
                 .fillMaxWidth()
