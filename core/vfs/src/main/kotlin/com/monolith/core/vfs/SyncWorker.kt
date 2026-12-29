@@ -13,10 +13,13 @@ class SyncWorker(
         val ruleId = inputData.getString(KEY_RULE_ID) ?: return Result.failure()
         val rule = SyncRuleStore.getRule(applicationContext, ruleId) ?: return Result.success()
         if (!rule.enabled) return Result.success()
+        if (SyncEngine.isRuleRunning(ruleId)) return Result.success()
         val engine = SyncEngine(applicationContext)
         return engine.runSync(rule).fold(
             onSuccess = { Result.success() },
-            onFailure = { Result.retry() },
+            onFailure = { err ->
+                if (err is SyncAlreadyRunningException) Result.success() else Result.retry()
+            },
         )
     }
 

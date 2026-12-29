@@ -12,8 +12,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class SyncPreviewResult(
     val items: List<SyncPlanItem>,
@@ -66,6 +68,12 @@ class SyncEngine(private val context: Context) {
         rule: SyncRule,
         onProgress: ((currentItem: String, processedBytes: Long, totalBytes: Long) -> Unit)? = null,
     ): Result<SyncSummary> = withContext(Dispatchers.IO) {
+        val mutex = ruleMutex(rule.id)
+        if (!mutex.tryLock()) {
+            return@withContext Result.failure(
+                SyncAlreadyRunningException("Diese Synchronisation läuft bereits."),
+            )
+        }
         try {
             val localDir = File(rule.localPath)
             if (!localDir.exists() || !localDir.isDirectory) {
@@ -86,6 +94,16 @@ class SyncEngine(private val context: Context) {
                 remoteFiles = remoteScan.entries,
                 lastSnapshot = snapshot,
             )
+
+            val requiredDownloadBytes = plan.sumOf { item ->
+                when (item.action) {
+                    SyncActionType.DOWNLOAD_NEW,
+                    SyncActionType.DOWNLOAD_UPDATE,
+                    -> item.sizeBytes.coerceAtLeast(0L)
+                    else -> 0L
+                }
+            }
+            ensureLocalFreeSpace(localDir, requiredDownloadBytes)
 
             val totalBytes = plan.sumOf { item ->
                 when (item.action) {
@@ -149,7 +167,17 @@ class SyncEngine(private val context: Context) {
                                     onProgress = callback,
                                 ).getOrThrow()
                                 if (item.action == SyncActionType.UPLOAD_UPDATE && existingRemote != null) {
-                                    // Alte Version auf Drive erst nach erfolgreichem Upload entfernen.
+                                    // Alte Version auf Drive erst nach bestätigtem Upload entfernen.
+                                    val verified = verifyRemoteFileExistsWithSize(
+                                        provider = driveProvider,
+                                        targetFolderPath = targetFolderPath,
+                                        fileName = localFile.name,
+                                        expectedSize = expectedSize,
+                                        excludePath = existingRemote.path,
+                                    )
+                                    if (!verified) {
+                                        throw IllegalStateException("Upload nicht bestätigt, alte Version auf Drive behalten: ${item.relativePath}")
+                                    }
                                     driveProvider.delete(listOf(existingRemote.path)).getOrThrow()
                                 }
                             }
@@ -205,7 +233,7 @@ class SyncEngine(private val context: Context) {
 
                             if (item.deleteSourceAfterTransfer) {
                                 val sizeMatches = destFile.isFile &&
-                                    (expectedSize <= 0L || destFile.length() == expectedSize)
+                                    (expectedSize < 0L || destFile.length() == expectedSize)
                                 if (sizeMatches) {
                                     provider.delete(listOf(remoteNode.path)).getOrThrow()
                                     deleted++
@@ -283,6 +311,8 @@ class SyncEngine(private val context: Context) {
             val msg = e.message ?: "Synchronisation fehlgeschlagen."
             SyncRuleStore.updateRuleStatus(context, rule.id, System.currentTimeMillis(), "", msg)
             Result.failure(e)
+        } finally {
+            mutex.unlock()
         }
     }
 
@@ -291,6 +321,7 @@ class SyncEngine(private val context: Context) {
         targetFolderPath: String,
         fileName: String,
         expectedSize: Long,
+        excludePath: String? = null,
     ): Boolean {
         val children = when (provider) {
             is GoogleDriveVfsProvider -> provider.list(targetFolderPath, showHidden = true, forceRefresh = true)
@@ -299,8 +330,9 @@ class SyncEngine(private val context: Context) {
         }
         return children.any { node ->
             !node.isDirectory &&
+                (excludePath == null || node.path != excludePath) &&
                 node.name == fileName &&
-                (expectedSize <= 0L || node.sizeBytes == expectedSize)
+                (expectedSize < 0L || node.sizeBytes == expectedSize)
         }
     }
 
@@ -415,4 +447,16 @@ class SyncEngine(private val context: Context) {
         walk(rootPath, "")
         return RemoteScanResult(entries, nodes, folderPaths)
     }
+
+    companion object {
+        private val ruleMutexes = ConcurrentHashMap<String, Mutex>()
+
+        private fun ruleMutex(ruleId: String): Mutex =
+            ruleMutexes.getOrPut(ruleId) { Mutex() }
+
+        fun isRuleRunning(ruleId: String): Boolean =
+            ruleMutexes[ruleId]?.isLocked == true
+    }
 }
+
+class SyncAlreadyRunningException(message: String) : IllegalStateException(message)

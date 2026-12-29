@@ -109,8 +109,18 @@ class LocalVfsProvider : VfsProvider {
                     throw IOException("Quelle nicht gefunden: $sourcePath")
                 }
                 ensureNotDescendant(source, targetRoot, "kopiert")
-                val dest = resolveUniqueTarget(targetRoot, source.name, source.isDirectory)
-                copyRecursivelyWithProgress(source, dest, onProgress)
+                if (source.isDirectory) {
+                    val dest = File(targetRoot, source.name)
+                    if (dest.exists() && !dest.isDirectory) {
+                        throw IOException("Ziel existiert bereits als Datei: ${dest.absolutePath}")
+                    }
+                    ensureLocalFreeSpace(targetRoot, calculateLocalSize(source))
+                    copyRecursivelyWithProgress(source, dest, onProgress)
+                } else {
+                    ensureLocalFreeSpace(targetRoot, source.length())
+                    val dest = resolveUniqueTarget(targetRoot, source.name, isDirectory = false)
+                    copyFileWithProgress(source, dest, overwrite = false, onProgress = onProgress)
+                }
             }
         }
 
@@ -132,12 +142,22 @@ class LocalVfsProvider : VfsProvider {
                     continue
                 }
                 ensureNotDescendant(source, targetRoot, "verschoben")
-                val dest = resolveUniqueTarget(targetRoot, source.name, source.isDirectory)
-                if (source.renameTo(dest)) {
+                val dest = if (source.isDirectory) {
+                    File(targetRoot, source.name).also { existing ->
+                        if (existing.exists() && !existing.isDirectory) {
+                            throw IOException("Ziel existiert bereits als Datei: ${existing.absolutePath}")
+                        }
+                    }
+                } else {
+                    resolveUniqueTarget(targetRoot, source.name, isDirectory = false)
+                }
+                if (!dest.exists() && source.renameTo(dest)) {
                     reportMovedNode(dest, onProgress)
                 } else {
-                    copyRecursivelyWithProgress(source, dest, onProgress)
-                    verifyTreeMatches(source, dest)
+                    ensureLocalFreeSpace(targetRoot, calculateLocalSize(source))
+                    val copiedPairs = mutableListOf<Pair<File, File>>()
+                    copyRecursivelyWithProgress(source, dest, onProgress, copiedPairs = copiedPairs)
+                    verifyCopiedPairs(copiedPairs)
                     if (!source.deleteRecursively()) {
                         throw IOException("Quelle konnte nach dem Verschieben nicht gelöscht werden: ${source.name}")
                     }
@@ -150,6 +170,7 @@ class LocalVfsProvider : VfsProvider {
         dest: File,
         onProgress: ((VfsTransferUpdate) -> Unit)?,
         visitedDirs: MutableSet<String> = HashSet(),
+        copiedPairs: MutableList<Pair<File, File>>? = null,
     ) {
         currentCoroutineContext().ensureActive()
         if (source.isDirectory) {
@@ -158,21 +179,28 @@ class LocalVfsProvider : VfsProvider {
                 throw IOException("Symlink-Zyklus beim Kopieren erkannt: ${source.absolutePath}")
             }
             if (dest.exists() && !dest.isDirectory) {
-                throw IOException("Ziel existiert bereits: ${dest.absolutePath}")
+                throw IOException("Ziel existiert bereits als Datei: ${dest.absolutePath}")
             }
             if (!dest.exists() && !dest.mkdirs()) {
                 throw IOException("Ordner konnte nicht erstellt werden: ${dest.absolutePath}")
             }
             val children = source.listFiles()
-            if (children.isNullOrEmpty()) {
+                ?: throw IOException("Ordner konnte nicht gelesen werden: ${source.absolutePath}")
+            if (children.isEmpty()) {
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = source.name, itemsDelta = 1))
                 return
             }
             for (child in children) {
-                copyRecursivelyWithProgress(child, File(dest, child.name), onProgress, visitedDirs)
+                val childDest = if (child.isDirectory) {
+                    File(dest, child.name)
+                } else {
+                    resolveUniqueTarget(dest, child.name, isDirectory = false)
+                }
+                copyRecursivelyWithProgress(child, childDest, onProgress, visitedDirs, copiedPairs)
             }
         } else {
             copyFileWithProgress(source, dest, overwrite = false, onProgress = onProgress)
+            copiedPairs?.add(source to dest)
         }
     }
 
@@ -218,15 +246,7 @@ class LocalVfsProvider : VfsProvider {
             if (bytesCopied != expectedSize) {
                 throw IOException("Unvollständige Kopie für ${source.name}: $bytesCopied von $expectedSize Bytes kopiert.")
             }
-            if (!overwrite && dest.exists()) {
-                throw IOException("Ziel existiert bereits: ${dest.absolutePath}")
-            }
-            if (overwrite && dest.exists() && !dest.delete()) {
-                throw IOException("Bestehendes Ziel konnte nicht ersetzt werden: ${dest.absolutePath}")
-            }
-            if (!tempFile.renameTo(dest)) {
-                throw IOException("Temporäre Datei konnte nicht verschoben werden: ${dest.absolutePath}")
-            }
+            replaceFileAtomically(tempFile, dest, overwrite)
             runCatching { dest.setLastModified(source.lastModified()) }
         } finally {
             if (tempFile.exists()) {
@@ -241,31 +261,28 @@ class LocalVfsProvider : VfsProvider {
         )
     }
 
-    private fun verifyTreeMatches(
-        source: File,
-        dest: File,
-        visitedDirs: MutableSet<String> = HashSet(),
-    ) {
-        if (!dest.exists()) {
-            throw IOException("Verifizierung fehlgeschlagen: Ziel fehlt (${dest.absolutePath})")
-        }
-        if (source.isDirectory) {
-            if (!dest.isDirectory) {
-                throw IOException("Verifizierung fehlgeschlagen: Ziel ist kein Ordner (${dest.absolutePath})")
+    private fun verifyCopiedPairs(pairs: List<Pair<File, File>>) {
+        for ((source, dest) in pairs) {
+            if (!dest.exists() || !dest.isFile) {
+                throw IOException("Verifizierung fehlgeschlagen: Ziel fehlt (${dest.absolutePath}).")
             }
-            if (!visitedDirs.add(source.canonicalPath)) {
-                return
-            }
-            for (child in source.listFiles().orEmpty()) {
-                verifyTreeMatches(child, File(dest, child.name), visitedDirs)
-            }
-        } else {
-            if (!dest.isFile || dest.length() != source.length()) {
+            if (dest.length() != source.length()) {
                 throw IOException(
-                    "Verifizierung fehlgeschlagen für ${source.name}: erwartet ${source.length()} Bytes, gefunden ${dest.length()} Bytes",
+                    "Verifizierung fehlgeschlagen für ${source.name}: erwartet ${source.length()} Bytes, gefunden ${dest.length()} Bytes.",
                 )
             }
         }
+    }
+
+    private fun calculateLocalSize(
+        file: File,
+        visitedDirs: MutableSet<String> = HashSet(),
+    ): Long {
+        if (!file.exists()) return 0L
+        if (!file.isDirectory) return file.length()
+        val canonical = runCatching { file.canonicalPath }.getOrNull() ?: file.absolutePath
+        if (!visitedDirs.add(canonical)) return 0L
+        return file.listFiles().orEmpty().sumOf { calculateLocalSize(it, visitedDirs) }
     }
 
     private fun reportMovedNode(node: File, onProgress: ((VfsTransferUpdate) -> Unit)?) {

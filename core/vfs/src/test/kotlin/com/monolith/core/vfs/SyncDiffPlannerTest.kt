@@ -127,4 +127,25 @@ class SyncDiffPlannerTest {
         assertEquals(1, plan.size)
         assertEquals(SyncActionType.CONFLICT_SKIP, plan.first().action)
     }
+
+    @Test
+    fun `deleteSourceAfterSync loescht quelle nicht bei fehlendem zeitstempel`() {
+        val local = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 0L))
+        val remote = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 10_000L))
+        val uploadPlan = SyncDiffPlanner.plan(
+            rule = baseRule(direction = SyncDirection.UPLOAD_ONLY, deleteSourceAfterSync = true),
+            localFiles = local,
+            remoteFiles = remote,
+        )
+        assertEquals(1, uploadPlan.size)
+        assertEquals(SyncActionType.CONFLICT_SKIP, uploadPlan.first().action)
+
+        val downloadPlan = SyncDiffPlanner.plan(
+            rule = baseRule(direction = SyncDirection.DOWNLOAD_ONLY, deleteSourceAfterSync = true),
+            localFiles = local,
+            remoteFiles = remote,
+        )
+        assertEquals(1, downloadPlan.size)
+        assertEquals(SyncActionType.CONFLICT_SKIP, downloadPlan.first().action)
+    }
 }

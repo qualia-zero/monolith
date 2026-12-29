@@ -581,12 +581,14 @@ class FileTransferService : Service() {
                         !srcIsDrive && !srcIsSmb && dstIsDrive -> {
                             driveProvider.copy(singleList, job.destinationDir, onProgress).getOrThrow()
                             if (job.isMove) {
+                                verifyLocalSourceOnRemote(File(src), job.destinationDir, driveProvider)
                                 localProvider.delete(singleList).getOrThrow()
                             }
                         }
                         !srcIsDrive && !srcIsSmb && dstIsSmb -> {
                             smbProvider.copy(singleList, job.destinationDir, onProgress).getOrThrow()
                             if (job.isMove) {
+                                verifyLocalSourceOnRemote(File(src), job.destinationDir, smbProvider)
                                 localProvider.delete(singleList).getOrThrow()
                             }
                         }
@@ -596,6 +598,7 @@ class FileTransferService : Service() {
                             if (info.isDirectory) {
                                 throw IllegalStateException("Ordner-Download von Drive wird noch nicht unterstützt.")
                             }
+                            ensureLocalFreeSpace(File(job.destinationDir), info.sizeBytes)
                             val safeName = File(info.name).name.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "download"
                             val dest = resolveUniqueLocalTarget(File(job.destinationDir), safeName)
                             driveProvider.downloadToFile(
@@ -723,6 +726,45 @@ class FileTransferService : Service() {
         )
     }
 
+    private suspend fun verifyLocalSourceOnRemote(
+        source: File,
+        remoteParentDir: String,
+        provider: VfsProvider,
+        visitedDirs: MutableSet<String> = HashSet(),
+    ) {
+        currentCoroutineContext().ensureActive()
+        val remoteChildren = when (provider) {
+            is GoogleDriveVfsProvider -> provider.list(remoteParentDir, showHidden = true, forceRefresh = true)
+            is SmbVfsProvider -> provider.list(remoteParentDir, showHidden = true, forceRefresh = true)
+            else -> provider.list(remoteParentDir, showHidden = true)
+        }
+        if (source.isDirectory) {
+            val canonical = runCatching { source.canonicalPath }.getOrNull() ?: source.absolutePath
+            if (!visitedDirs.add(canonical)) return
+            val remoteFolder = remoteChildren.firstOrNull { it.isDirectory && it.name == source.name }
+                ?: throw IllegalStateException(
+                    "Verifizierung fehlgeschlagen, Quelle behalten: Zielordner fehlt (${source.name}).",
+                )
+            val children = source.listFiles()
+                ?: throw IllegalStateException("Lokaler Ordner konnte nicht gelesen werden: ${source.absolutePath}")
+            for (child in children) {
+                verifyLocalSourceOnRemote(child, remoteFolder.path, provider, visitedDirs)
+            }
+        } else {
+            val expectedSize = source.length()
+            val verified = remoteChildren.any { node ->
+                !node.isDirectory &&
+                    node.name == source.name &&
+                    node.sizeBytes == expectedSize
+            }
+            if (!verified) {
+                throw IllegalStateException(
+                    "Verifizierung fehlgeschlagen, Quelle behalten: ${source.name} fehlt im Ziel oder hat eine andere Größe.",
+                )
+            }
+        }
+    }
+
     private suspend fun downloadSmbNodeToLocal(
         sourcePath: String,
         targetDir: File,
@@ -734,11 +776,14 @@ class FileTransferService : Service() {
             ?: throw IllegalStateException("SMB-Quelle nicht gefunden: $sourcePath")
         val safeName = File(info.name).name.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "download"
         if (info.isDirectory) {
-            val destDir = resolveUniqueLocalTarget(targetDir, safeName)
+            val destDir = File(targetDir, safeName)
+            if (destDir.exists() && !destDir.isDirectory) {
+                throw IllegalStateException("Ziel existiert bereits als Datei: ${destDir.absolutePath}")
+            }
             if (!destDir.exists() && !destDir.mkdirs()) {
                 throw IllegalStateException("Zielordner konnte nicht erstellt werden: ${destDir.absolutePath}")
             }
-            val children = smbProvider.list(sourcePath, showHidden = true)
+            val children = smbProvider.list(sourcePath, showHidden = true, forceRefresh = true)
             if (children.isEmpty()) {
                 onProgress(VfsTransferUpdate(currentFileName = safeName, itemsDelta = 1))
                 return
@@ -747,6 +792,7 @@ class FileTransferService : Service() {
                 downloadSmbNodeToLocal(child.path, destDir, smbProvider, onProgress)
             }
         } else {
+            ensureLocalFreeSpace(targetDir, info.sizeBytes)
             val dest = resolveUniqueLocalTarget(targetDir, safeName)
             smbProvider.downloadToFile(
                 path = sourcePath,

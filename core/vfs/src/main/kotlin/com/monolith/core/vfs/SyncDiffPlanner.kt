@@ -51,14 +51,25 @@ object SyncDiffPlanner {
                         local != null && remote != null -> {
                             if (filesMatch(local, remote)) {
                                 if (moveSource) {
-                                    items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.DELETE_LOCAL,
-                                            relativePath = path,
-                                            sizeBytes = local.sizeBytes,
-                                            reason = "Bereits identisch im Ziel vorhanden.",
-                                        ),
-                                    )
+                                    if (canSafelyDeleteMatchingSource(local, remote)) {
+                                        items.add(
+                                            SyncPlanItem(
+                                                action = SyncActionType.DELETE_LOCAL,
+                                                relativePath = path,
+                                                sizeBytes = local.sizeBytes,
+                                                reason = "Bereits identisch im Ziel vorhanden.",
+                                            ),
+                                        )
+                                    } else {
+                                        items.add(
+                                            SyncPlanItem(
+                                                action = SyncActionType.CONFLICT_SKIP,
+                                                relativePath = path,
+                                                sizeBytes = local.sizeBytes,
+                                                reason = "Zeitstempel fehlt, Quelle zur Sicherheit behalten.",
+                                            ),
+                                        )
+                                    }
                                 }
                             } else {
                                 when (resolveConflictForUpload(rule.conflictStrategy, local, remote)) {
@@ -124,14 +135,25 @@ object SyncDiffPlanner {
                         remote != null && local != null -> {
                             if (filesMatch(local, remote)) {
                                 if (moveSource) {
-                                    items.add(
-                                        SyncPlanItem(
-                                            action = SyncActionType.DELETE_REMOTE,
-                                            relativePath = path,
-                                            sizeBytes = remote.sizeBytes,
-                                            reason = "Bereits identisch lokal vorhanden.",
-                                        ),
-                                    )
+                                    if (canSafelyDeleteMatchingSource(local, remote)) {
+                                        items.add(
+                                            SyncPlanItem(
+                                                action = SyncActionType.DELETE_REMOTE,
+                                                relativePath = path,
+                                                sizeBytes = remote.sizeBytes,
+                                                reason = "Bereits identisch lokal vorhanden.",
+                                            ),
+                                        )
+                                    } else {
+                                        items.add(
+                                            SyncPlanItem(
+                                                action = SyncActionType.CONFLICT_SKIP,
+                                                relativePath = path,
+                                                sizeBytes = remote.sizeBytes,
+                                                reason = "Zeitstempel fehlt, Quelle zur Sicherheit behalten.",
+                                            ),
+                                        )
+                                    }
                                 }
                             } else {
                                 when (resolveConflictForDownload(rule.conflictStrategy, local, remote)) {
@@ -286,6 +308,12 @@ object SyncDiffPlanner {
     fun filesMatch(a: SyncFileEntry, b: SyncFileEntry): Boolean {
         if (a.sizeBytes != b.sizeBytes) return false
         if (a.lastModifiedMs <= 0L || b.lastModifiedMs <= 0L) return true
+        return abs(a.lastModifiedMs - b.lastModifiedMs) <= TIMESTAMP_TOLERANCE_MS
+    }
+
+    fun canSafelyDeleteMatchingSource(a: SyncFileEntry, b: SyncFileEntry): Boolean {
+        if (a.sizeBytes != b.sizeBytes) return false
+        if (a.lastModifiedMs <= 0L || b.lastModifiedMs <= 0L) return false
         return abs(a.lastModifiedMs - b.lastModifiedMs) <= TIMESTAMP_TOLERANCE_MS
     }
 

@@ -393,37 +393,65 @@ class SmbVfsProvider(
                     val destRel = if (targetParsed.relativePath.isEmpty()) srcName else "${targetParsed.relativePath}/$srcName"
                     if (destRel == srcParsed.relativePath) continue
                     val info = stat(sourcePath)
-                    withSmbAuthRetry(targetConfig) { ctx ->
+                    val isDir = info?.isDirectory ?: sourcePath.endsWith("/")
+                    val canDirectRename = withSmbAuthRetry(targetConfig) { ctx ->
                         val srcFile = SmbFile(
                             SmbPathParser.encodeSmbUrl(
                                 targetConfig.host,
                                 targetConfig.port,
                                 srcParsed.share,
                                 srcParsed.relativePath,
-                                isDirectory = sourcePath.endsWith("/"),
+                                isDirectory = isDir,
                             ),
                             ctx,
                         )
-                        val isDir = srcFile.isDirectory
-                        val destUrl = resolveUniqueSmbTargetUrl(
-                            ctx = ctx,
-                            config = targetConfig,
-                            share = targetParsed.share,
-                            parentRel = targetParsed.relativePath,
-                            name = srcName,
-                            isDirectory = isDir,
+                        val resolvedIsDir = srcFile.isDirectory
+                        val directDestUrl = SmbPathParser.encodeSmbUrl(
+                            targetConfig.host,
+                            targetConfig.port,
+                            targetParsed.share,
+                            destRel,
+                            isDirectory = resolvedIsDir,
                         )
-                        srcFile.renameTo(SmbFile(destUrl, ctx))
+                        val directDest = SmbFile(directDestUrl, ctx)
+                        if (resolvedIsDir && directDest.exists()) {
+                            if (!directDest.isDirectory) {
+                                throw IOException("Ziel existiert bereits als Datei: $srcName")
+                            }
+                            false
+                        } else {
+                            val destUrl = if (resolvedIsDir) {
+                                directDestUrl
+                            } else {
+                                resolveUniqueSmbTargetUrl(
+                                    ctx = ctx,
+                                    config = targetConfig,
+                                    share = targetParsed.share,
+                                    parentRel = targetParsed.relativePath,
+                                    name = srcName,
+                                    isDirectory = false,
+                                )
+                            }
+                            srcFile.renameTo(SmbFile(destUrl, ctx))
+                            true
+                        }
                     }
-                    onProgress?.invoke(
-                        VfsTransferUpdate(
-                            currentFileName = info?.name ?: srcName,
-                            bytesDelta = info?.sizeBytes ?: 0L,
-                            itemsDelta = 1,
-                        ),
-                    )
+                    if (canDirectRename) {
+                        onProgress?.invoke(
+                            VfsTransferUpdate(
+                                currentFileName = info?.name ?: srcName,
+                                bytesDelta = info?.sizeBytes ?: 0L,
+                                itemsDelta = 1,
+                            ),
+                        )
+                    } else {
+                        copySmbNode(sourcePath, targetDir, targetConfig, onProgress)
+                        verifySmbTreeMatches(sourcePath, targetDir)
+                        delete(listOf(sourcePath)).getOrThrow()
+                    }
                 } else {
                     copySmbNode(sourcePath, targetDir, targetConfig, onProgress)
+                    verifySmbTreeMatches(sourcePath, targetDir)
                     delete(listOf(sourcePath)).getOrThrow()
                 }
             }
@@ -446,51 +474,88 @@ class SmbVfsProvider(
                 ?: throw IllegalStateException("Bitte zuerst eine Freigabe als Ziel öffnen.")
             val config = requireServer(parsed.serverId)
             val expectedSize = localFile.length()
+            val localModified = localFile.lastModified()
 
             withSmbAuthRetry(config) { ctx ->
-                val destUrl = if (overwrite) {
-                    SmbPathParser.encodeSmbUrl(
-                        host = config.host,
-                        port = config.port,
-                        share = share,
-                        relativePath = listOf(parsed.relativePath.trim('/'), localFile.name)
-                            .filter { it.isNotEmpty() }
-                            .joinToString("/"),
-                        isDirectory = false,
-                    )
-                } else {
-                    resolveUniqueSmbTargetUrl(
+                val parentRel = parsed.relativePath.trim('/')
+                val tempName = ".monolith_smb_tmp_${UUID.randomUUID()}"
+                val tempRel = if (parentRel.isEmpty()) tempName else "$parentRel/$tempName"
+                val tempUrl = SmbPathParser.encodeSmbUrl(
+                    host = config.host,
+                    port = config.port,
+                    share = share,
+                    relativePath = tempRel,
+                    isDirectory = false,
+                )
+                val tempFile = SmbFile(tempUrl, ctx)
+                var renamed = false
+                try {
+                    var bytesSent = 0L
+                    FileInputStream(localFile).use { input ->
+                        tempFile.openOutputStream().use { output ->
+                            val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                bytesSent += read
+                                onProgress?.invoke(
+                                    VfsTransferUpdate(
+                                        currentFileName = localFile.name,
+                                        bytesDelta = read.toLong(),
+                                    ),
+                                )
+                            }
+                            output.flush()
+                        }
+                    }
+                    if (bytesSent != expectedSize) {
+                        throw IOException("Unvollständiger SMB-Upload für ${localFile.name}: $bytesSent von $expectedSize Bytes.")
+                    }
+                    val remoteSize = runCatching { tempFile.length() }.getOrDefault(-1L)
+                    if (remoteSize >= 0L && remoteSize != expectedSize) {
+                        throw IOException(
+                            "Upload-Größenprüfung fehlgeschlagen für ${localFile.name}: lokal $expectedSize Bytes, SMB $remoteSize Bytes.",
+                        )
+                    }
+
+                    val destUrl = if (overwrite) {
+                        SmbPathParser.encodeSmbUrl(
+                            host = config.host,
+                            port = config.port,
+                            share = share,
+                            relativePath = if (parentRel.isEmpty()) localFile.name else "$parentRel/${localFile.name}",
+                            isDirectory = false,
+                        )
+                    } else {
+                        resolveUniqueSmbTargetUrl(
+                            ctx = ctx,
+                            config = config,
+                            share = share,
+                            parentRel = parentRel,
+                            name = localFile.name,
+                            isDirectory = false,
+                        )
+                    }
+                    val destFile = SmbFile(destUrl, ctx)
+                    replaceSmbFileSafely(
                         ctx = ctx,
                         config = config,
                         share = share,
-                        parentRel = parsed.relativePath,
-                        name = localFile.name,
-                        isDirectory = false,
+                        parentRel = parentRel,
+                        tempFile = tempFile,
+                        destFile = destFile,
+                        overwrite = overwrite,
                     )
-                }
-                val destFile = SmbFile(destUrl, ctx)
-                var bytesSent = 0L
-                FileInputStream(localFile).use { input ->
-                    destFile.openOutputStream().use { output ->
-                        val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            bytesSent += read
-                            onProgress?.invoke(
-                                VfsTransferUpdate(
-                                    currentFileName = localFile.name,
-                                    bytesDelta = read.toLong(),
-                                ),
-                            )
-                        }
-                        output.flush()
+                    renamed = true
+                    if (localModified > 0L) {
+                        runCatching { destFile.setLastModified(localModified) }
                     }
-                }
-                if (bytesSent != expectedSize) {
-                    throw IOException("Unvollständiger SMB-Upload für ${localFile.name}: $bytesSent von $expectedSize Bytes.")
+                } finally {
+                    if (!renamed) {
+                        runCatching { if (tempFile.exists()) tempFile.delete() }
+                    }
                 }
             }
             onProgress?.invoke(VfsTransferUpdate(currentFileName = localFile.name, itemsDelta = 1))
@@ -543,12 +608,7 @@ class SmbVfsProvider(
                         "Unvollständiger SMB-Download für ${destFile.name}: $bytesWritten von $resolvedExpectedSize Bytes.",
                     )
                 }
-                if (destFile.exists() && !destFile.delete()) {
-                    throw IOException("Bestehende Zieldatei konnte nicht ersetzt werden: ${destFile.absolutePath}")
-                }
-                if (!tempFile.renameTo(destFile)) {
-                    throw IOException("Heruntergeladene Datei konnte nicht gespeichert werden: ${destFile.absolutePath}")
-                }
+                replaceFileAtomically(tempFile, destFile, overwrite = true)
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = destFile.name, itemsDelta = 1))
                 Result.success(destFile)
             } catch (e: CancellationException) {
@@ -590,20 +650,26 @@ class SmbVfsProvider(
         val targetShare = targetParsed.share
             ?: throw IllegalStateException("Ziel ist keine SMB-Freigabe.")
         if (node.isDirectory) {
-            val newDirRel = withSmbAuthRetry(targetConfig) { ctx ->
-                val uniqueUrl = resolveUniqueSmbTargetUrl(
-                    ctx = ctx,
-                    config = targetConfig,
+            val newDirRel = if (targetParsed.relativePath.isEmpty()) node.name else "${targetParsed.relativePath}/${node.name}"
+            withSmbAuthRetry(targetConfig) { ctx ->
+                val dirUrl = SmbPathParser.encodeSmbUrl(
+                    host = targetConfig.host,
+                    port = targetConfig.port,
                     share = targetShare,
-                    parentRel = targetParsed.relativePath,
-                    name = node.name,
+                    relativePath = newDirRel,
                     isDirectory = true,
                 )
-                SmbFile(uniqueUrl, ctx).mkdir()
-                if (targetParsed.relativePath.isEmpty()) node.name else "${targetParsed.relativePath}/${node.name}"
+                val smbDir = SmbFile(dirUrl, ctx)
+                if (smbDir.exists()) {
+                    if (!smbDir.isDirectory) {
+                        throw IOException("Ziel existiert bereits als Datei: ${node.name}")
+                    }
+                } else {
+                    smbDir.mkdir()
+                }
             }
             val newDirPath = SmbPathParser.buildPath(targetConfig.id, targetShare, newDirRel, isDirectory = true)
-            val children = list(sourcePath, showHidden = true)
+            val children = list(sourcePath, showHidden = true, forceRefresh = true)
             if (children.isEmpty()) {
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = node.name, itemsDelta = 1))
                 return
@@ -612,37 +678,137 @@ class SmbVfsProvider(
                 copySmbNode(child.path, newDirPath, targetConfig, onProgress)
             }
         } else {
-            val destRel = if (targetParsed.relativePath.isEmpty()) node.name else "${targetParsed.relativePath}/${node.name}"
+            val parentRel = targetParsed.relativePath.trim('/')
             withSmbAuthRetry(targetConfig) { ctx ->
-                val destUrl = resolveUniqueSmbTargetUrl(
-                    ctx = ctx,
-                    config = targetConfig,
+                val tempName = ".monolith_smb_tmp_${UUID.randomUUID()}"
+                val tempRel = if (parentRel.isEmpty()) tempName else "$parentRel/$tempName"
+                val tempUrl = SmbPathParser.encodeSmbUrl(
+                    host = targetConfig.host,
+                    port = targetConfig.port,
                     share = targetShare,
-                    parentRel = targetParsed.relativePath,
-                    name = node.name,
+                    relativePath = tempRel,
                     isDirectory = false,
                 )
-                val destFile = SmbFile(destUrl, ctx)
-                openInputStream(sourcePath).use { input ->
-                    destFile.openOutputStream().use { output ->
-                        val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            onProgress?.invoke(
-                                VfsTransferUpdate(
-                                    currentFileName = node.name,
-                                    bytesDelta = read.toLong(),
-                                ),
-                            )
+                val tempFile = SmbFile(tempUrl, ctx)
+                var renamed = false
+                try {
+                    var bytesWritten = 0L
+                    openInputStream(sourcePath).use { input ->
+                        tempFile.openOutputStream().use { output ->
+                            val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                bytesWritten += read
+                                onProgress?.invoke(
+                                    VfsTransferUpdate(
+                                        currentFileName = node.name,
+                                        bytesDelta = read.toLong(),
+                                    ),
+                                )
+                            }
+                            output.flush()
                         }
-                        output.flush()
+                    }
+                    if (node.sizeBytes >= 0L && bytesWritten != node.sizeBytes) {
+                        throw IOException(
+                            "Unvollständige SMB-Kopie für ${node.name}: $bytesWritten von ${node.sizeBytes} Bytes.",
+                        )
+                    }
+                    val destUrl = resolveUniqueSmbTargetUrl(
+                        ctx = ctx,
+                        config = targetConfig,
+                        share = targetShare,
+                        parentRel = parentRel,
+                        name = node.name,
+                        isDirectory = false,
+                    )
+                    val destFile = SmbFile(destUrl, ctx)
+                    replaceSmbFileSafely(
+                        ctx = ctx,
+                        config = targetConfig,
+                        share = targetShare,
+                        parentRel = parentRel,
+                        tempFile = tempFile,
+                        destFile = destFile,
+                        overwrite = false,
+                    )
+                    renamed = true
+                    if (node.lastModifiedMs > 0L) {
+                        runCatching { destFile.setLastModified(node.lastModifiedMs) }
+                    }
+                } finally {
+                    if (!renamed) {
+                        runCatching { if (tempFile.exists()) tempFile.delete() }
                     }
                 }
             }
             onProgress?.invoke(VfsTransferUpdate(currentFileName = node.name, itemsDelta = 1))
+        }
+    }
+
+    private fun replaceSmbFileSafely(
+        ctx: CIFSContext,
+        config: SmbServerConfig,
+        share: String,
+        parentRel: String,
+        tempFile: SmbFile,
+        destFile: SmbFile,
+        overwrite: Boolean,
+    ) {
+        if (!overwrite || !destFile.exists()) {
+            tempFile.renameTo(destFile)
+            return
+        }
+        val backupName = ".monolith_bak_${UUID.randomUUID()}"
+        val backupRel = if (parentRel.isEmpty()) backupName else "$parentRel/$backupName"
+        val backupUrl = SmbPathParser.encodeSmbUrl(
+            host = config.host,
+            port = config.port,
+            share = share,
+            relativePath = backupRel,
+            isDirectory = false,
+        )
+        val backupFile = SmbFile(backupUrl, ctx)
+        destFile.renameTo(backupFile)
+        try {
+            tempFile.renameTo(destFile)
+            runCatching { backupFile.delete() }
+        } catch (e: Exception) {
+            runCatching { backupFile.renameTo(destFile) }
+            throw IOException("SMB-Zieldatei konnte nicht sicher ersetzt werden: ${destFile.name}", e)
+        }
+    }
+
+    private suspend fun verifySmbTreeMatches(
+        sourcePath: String,
+        targetDir: String,
+    ) {
+        val node = stat(sourcePath)
+            ?: throw IOException("Verifizierung fehlgeschlagen: Quelle nicht gefunden ($sourcePath).")
+        val targetParsed = SmbPathParser.parse(targetDir)
+            ?: throw IOException("Ungültiges SMB-Ziel: $targetDir")
+        val targetShare = targetParsed.share
+            ?: throw IllegalStateException("Ziel ist keine SMB-Freigabe.")
+        val targetChildren = list(targetDir, showHidden = true, forceRefresh = true)
+        if (node.isDirectory) {
+            val destFolder = targetChildren.firstOrNull { it.isDirectory && it.name == node.name }
+                ?: throw IOException("Verifizierung fehlgeschlagen: Zielordner fehlt (${node.name}).")
+            val sourceChildren = list(sourcePath, showHidden = true, forceRefresh = true)
+            for (child in sourceChildren) {
+                verifySmbTreeMatches(child.path, destFolder.path)
+            }
+        } else {
+            val existsWithMatchingSize = targetChildren.any { candidate ->
+                !candidate.isDirectory &&
+                    candidate.name == node.name &&
+                    (node.sizeBytes < 0L || candidate.sizeBytes == node.sizeBytes)
+            }
+            if (!existsWithMatchingSize) {
+                throw IOException("Verifizierung fehlgeschlagen: Zieldatei fehlt oder Größe weicht ab (${node.name}).")
+            }
         }
     }
 
@@ -671,12 +837,19 @@ class SmbVfsProvider(
                     isDirectory = true,
                 )
                 val smbDir = SmbFile(dirUrl, ctx)
-                if (!smbDir.exists()) smbDir.mkdir()
+                if (smbDir.exists()) {
+                    if (!smbDir.isDirectory) {
+                        throw IOException("Ziel existiert bereits als Datei: $folderName")
+                    }
+                } else {
+                    smbDir.mkdir()
+                }
             }
             val subRel = if (targetParsed.relativePath.isEmpty()) folderName else "${targetParsed.relativePath}/$folderName"
             val subTargetDir = SmbPathParser.buildPath(targetConfig.id, targetShare, subRel, isDirectory = true)
             val children = localFile.listFiles()
-            if (children.isNullOrEmpty()) {
+                ?: throw IOException("Lokaler Ordner konnte nicht gelesen werden: ${localFile.absolutePath}")
+            if (children.isEmpty()) {
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = folderName, itemsDelta = 1))
                 return
             }
@@ -823,7 +996,7 @@ class SmbVfsProvider(
         ).joinToString("|")
         return contextPool.getOrPut(poolKey) {
             val props = Properties().apply {
-                put("jcifs.smb.client.minVersion", "SMB1")
+                put("jcifs.smb.client.minVersion", "SMB202")
                 put("jcifs.smb.client.maxVersion", "SMB311")
                 put("jcifs.smb.client.useSMB2Negotiation", "true")
                 put("jcifs.smb.client.dfs.disabled", "true")

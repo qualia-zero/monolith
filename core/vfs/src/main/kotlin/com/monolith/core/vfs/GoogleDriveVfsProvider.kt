@@ -273,6 +273,10 @@ class GoogleDriveVfsProvider(
             val metadata = JSONObject().apply {
                 put("name", localFile.name)
                 put("parents", JSONArray().put(parentId))
+                val mtime = localFile.lastModified()
+                if (mtime > 0L) {
+                    put("modifiedTime", Instant.ofEpochMilli(mtime).toString())
+                }
             }
             val fileMime = MimeNormalizer.normalizeMime(localFile.name)
 
@@ -394,12 +398,7 @@ class GoogleDriveVfsProvider(
                 if (resolvedExpectedSize >= 0L && bytesWritten != resolvedExpectedSize) {
                     throw IOException("Unvollständiger Download für ${destFile.name}: $bytesWritten von $resolvedExpectedSize Bytes empfangen.")
                 }
-                if (destFile.exists() && !destFile.delete()) {
-                    throw IOException("Bestehende Zieldatei konnte nicht ersetzt werden: ${destFile.absolutePath}")
-                }
-                if (!tempFile.renameTo(destFile)) {
-                    throw IOException("Heruntergeladene Datei konnte nicht gespeichert werden: ${destFile.absolutePath}")
-                }
+                replaceFileAtomically(tempFile, destFile, overwrite = true)
                 onProgress?.invoke(
                     VfsTransferUpdate(
                         currentFileName = destFile.name,
@@ -475,6 +474,7 @@ class GoogleDriveVfsProvider(
                     uploadLocalNode(File(sourcePath), targetDir, onProgress)
                 }
             }
+            invalidateCache(null)
         }
 
     override suspend fun move(
@@ -523,6 +523,7 @@ class GoogleDriveVfsProvider(
                     ),
                 )
             }
+            invalidateCache(null)
         }
 
     private suspend fun copyDriveNode(
@@ -534,14 +535,14 @@ class GoogleDriveVfsProvider(
         currentCoroutineContext().ensureActive()
         val node = stat(sourcePath) ?: throw IOException("Quelle nicht gefunden: $sourcePath")
         if (node.isDirectory) {
-            val newFolderId = createDriveFolder(token, targetParentId, node.name)
-            val children = list(sourcePath, showHidden = true)
+            val targetFolderId = findOrCreateDriveFolder(token, targetParentId, node.name)
+            val children = list(sourcePath, showHidden = true, forceRefresh = true)
             if (children.isEmpty()) {
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = node.name, itemsDelta = 1))
                 return
             }
             for (child in children) {
-                copyDriveNode(token, child.path, newFolderId, onProgress)
+                copyDriveNode(token, child.path, targetFolderId, onProgress)
             }
         } else {
             val fileId = extractId(sourcePath)
@@ -573,18 +574,26 @@ class GoogleDriveVfsProvider(
         }
         if (localFile.isDirectory) {
             val token = requireToken()
-            val newFolderId = createDriveFolder(token, extractId(targetFolderPath), localFile.name)
+            val targetFolderId = findOrCreateDriveFolder(token, extractId(targetFolderPath), localFile.name)
             val children = localFile.listFiles()
-            if (children.isNullOrEmpty()) {
+                ?: throw IOException("Lokaler Ordner konnte nicht gelesen werden: ${localFile.absolutePath}")
+            if (children.isEmpty()) {
                 onProgress?.invoke(VfsTransferUpdate(currentFileName = localFile.name, itemsDelta = 1))
                 return
             }
             for (child in children) {
-                uploadLocalNode(child, "$SCHEME_PREFIX$newFolderId", onProgress)
+                uploadLocalNode(child, "$SCHEME_PREFIX$targetFolderId", onProgress)
             }
         } else {
             uploadFile(localFile, targetFolderPath, onProgress).getOrThrow()
         }
+    }
+
+    private suspend fun findOrCreateDriveFolder(token: String, parentId: String, name: String): String {
+        val existing = list("$SCHEME_PREFIX$parentId", showHidden = true, forceRefresh = true)
+            .firstOrNull { it.isDirectory && it.name == name }
+        if (existing != null) return existing.id
+        return createDriveFolder(token, parentId, name)
     }
 
     private fun createDriveFolder(token: String, parentId: String, name: String): String {
