@@ -93,7 +93,7 @@ class GoogleDriveVfsProvider(
             val parentId = extractId(path)
             val query = "'$parentId' in parents and trashed = false"
             val encodedQuery = urlEncode(query)
-            val fields = urlEncode("nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,imageMediaMetadata(time))")
+            val fields = urlEncode("nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum,thumbnailLink,imageMediaMetadata(time))")
 
             val nodes = mutableListOf<VfsNode>()
             var pageToken: String? = null
@@ -182,6 +182,7 @@ class GoogleDriveVfsProvider(
                             thumbnailUrl = obj.optString("thumbnailUrl").ifEmpty { null },
                             childCount = obj.optInt("childCount", 0),
                             dateTakenMs = obj.optLong("dateTakenMs", 0L),
+                            md5Checksum = obj.optString("md5Checksum").ifEmpty { null },
                         ),
                     )
                 }
@@ -207,6 +208,7 @@ class GoogleDriveVfsProvider(
                             put("thumbnailUrl", node.thumbnailUrl.orEmpty())
                             put("childCount", node.childCount)
                             put("dateTakenMs", node.dateTakenMs)
+                            put("md5Checksum", node.md5Checksum.orEmpty())
                         },
                     )
                 }
@@ -219,7 +221,7 @@ class GoogleDriveVfsProvider(
         withContext(Dispatchers.IO) {
             val token = requireToken()
             val fileId = extractId(path)
-            val fields = urlEncode("id,name,mimeType,size,modifiedTime,parents,thumbnailLink,imageMediaMetadata(time)")
+            val fields = urlEncode("id,name,mimeType,size,modifiedTime,md5Checksum,parents,thumbnailLink,imageMediaMetadata(time)")
             val urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}?fields=$fields"
             val conn = openConnection(urlString, "GET", token)
             try {
@@ -787,6 +789,7 @@ class GoogleDriveVfsProvider(
         }
 
         val thumbnailLink = optString("thumbnailLink", "").takeIf { it.isNotBlank() }
+        val md5Checksum = optString("md5Checksum", "").takeIf { it.isNotBlank() }
         val dateTakenMs = optJSONObject("imageMediaMetadata")
             ?.optString("time", "")
             ?.takeIf { it.isNotBlank() }
@@ -806,6 +809,7 @@ class GoogleDriveVfsProvider(
             category = category,
             thumbnailUrl = thumbnailLink,
             dateTakenMs = dateTakenMs,
+            md5Checksum = md5Checksum,
         )
     }
 

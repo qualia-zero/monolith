@@ -33,6 +33,7 @@ data class SyncRule(
     val deleteSourceAfterSync: Boolean = false,
     val includeSubfolders: Boolean = true,
     val ignoreHidden: Boolean = true,
+    val skipSmbHashCheck: Boolean = false,
     val wifiOnly: Boolean = true,
     val scheduleInterval: SyncScheduleInterval = SyncScheduleInterval.MANUAL,
     val enabled: Boolean = true,
@@ -45,6 +46,7 @@ data class SyncFileEntry(
     val relativePath: String,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
+    val md5: String? = null,
 )
 
 enum class SyncActionType {

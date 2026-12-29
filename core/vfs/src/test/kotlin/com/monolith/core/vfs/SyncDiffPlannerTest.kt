@@ -193,4 +193,30 @@ class SyncDiffPlannerTest {
         assertEquals(1, plan.size)
         assertEquals(SyncActionType.CONFLICT_SKIP, plan.first().action)
     }
+
+    @Test
+    fun `hashvergleich erkennt identischen inhalt trotz unterschiedlichem zeitstempel`() {
+        val source = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 1_000L, md5 = "abc123"))
+        val target = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 999_000L, md5 = "abc123"))
+        val plan = SyncDiffPlanner.plan(
+            rule = baseRule(deleteSourceAfterSync = true),
+            sourceFiles = source,
+            targetFiles = target,
+        )
+        assertEquals(1, plan.size)
+        assertEquals(SyncActionType.DELETE_SOURCE, plan.first().action)
+    }
+
+    @Test
+    fun `hashvergleich erkennt abweichenden inhalt trotz gleicher groesse und zeitstempel`() {
+        val source = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 10_000L, md5 = "aaa111"))
+        val target = mapOf("a.bin" to SyncFileEntry("a.bin", 100L, 10_000L, md5 = "bbb222"))
+        val plan = SyncDiffPlanner.plan(
+            rule = baseRule(conflictStrategy = SyncConflictStrategy.SOURCE_WINS),
+            sourceFiles = source,
+            targetFiles = target,
+        )
+        assertEquals(1, plan.size)
+        assertEquals(SyncActionType.COPY_TO_TARGET_UPDATE, plan.first().action)
+    }
 }

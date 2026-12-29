@@ -330,16 +330,16 @@ object SyncDiffPlanner {
         val result = LinkedHashMap<String, String>()
         val usedOld = mutableSetOf<String>()
 
-        // Nur Dateien mit gültiger Größe (> 0) und Zeitstempel (> 0) automatisch als verschoben erkennen.
+        // Dateien mit gültigem MD5 oder gültiger Größe (> 0) und Zeitstempel (> 0) als verschoben erkennen.
         val validRemoved = removedPaths.filter { path ->
             val e = removedEntries[path] ?: return@filter false
-            e.sizeBytes > 0L && e.lastModifiedMs > 0L
+            e.sizeBytes > 0L && (!e.md5.isNullOrBlank() || e.lastModifiedMs > 0L)
         }
         if (validRemoved.isEmpty()) return emptyMap()
 
         for (newPath in addedPaths) {
             val newEntry = addedEntries[newPath] ?: continue
-            if (newEntry.sizeBytes <= 0L || newEntry.lastModifiedMs <= 0L) continue
+            if (newEntry.sizeBytes <= 0L || (newEntry.md5.isNullOrBlank() && newEntry.lastModifiedMs <= 0L)) continue
             val newName = newPath.substringAfterLast('/')
 
             val matching = validRemoved.filter { oldPath ->
@@ -360,7 +360,7 @@ object SyncDiffPlanner {
                 val competingNew = addedPaths.count { otherNew ->
                     val otherEntry = addedEntries[otherNew] ?: return@count false
                     otherEntry.sizeBytes > 0L &&
-                        otherEntry.lastModifiedMs > 0L &&
+                        (!otherEntry.md5.isNullOrBlank() || otherEntry.lastModifiedMs > 0L) &&
                         filesMatch(otherEntry, removedEntries.getValue(chosenOld))
                 }
                 if (competingNew == 1) {
@@ -374,12 +374,18 @@ object SyncDiffPlanner {
 
     fun filesMatch(a: SyncFileEntry, b: SyncFileEntry): Boolean {
         if (a.sizeBytes != b.sizeBytes) return false
+        if (!a.md5.isNullOrBlank() && !b.md5.isNullOrBlank()) {
+            return a.md5.equals(b.md5, ignoreCase = true)
+        }
         if (a.lastModifiedMs <= 0L || b.lastModifiedMs <= 0L) return true
         return abs(a.lastModifiedMs - b.lastModifiedMs) <= TIMESTAMP_TOLERANCE_MS
     }
 
     fun canSafelyDeleteMatchingSource(a: SyncFileEntry, b: SyncFileEntry): Boolean {
         if (a.sizeBytes != b.sizeBytes) return false
+        if (!a.md5.isNullOrBlank() && !b.md5.isNullOrBlank()) {
+            return a.md5.equals(b.md5, ignoreCase = true)
+        }
         if (a.lastModifiedMs <= 0L || b.lastModifiedMs <= 0L) return false
         return abs(a.lastModifiedMs - b.lastModifiedMs) <= TIMESTAMP_TOLERANCE_MS
     }

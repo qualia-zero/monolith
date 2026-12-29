@@ -850,6 +850,7 @@ private fun SyncRuleEditorScreen(
     var deleteMissing by remember(initialRule) { mutableStateOf(initialRule?.deleteMissing ?: false) }
     var includeSubfolders by remember(initialRule) { mutableStateOf(initialRule?.includeSubfolders ?: true) }
     var ignoreHidden by remember(initialRule) { mutableStateOf(initialRule?.ignoreHidden ?: true) }
+    var skipSmbHashCheck by remember(initialRule) { mutableStateOf(initialRule?.skipSmbHashCheck ?: false) }
     var wifiOnly by remember(initialRule) { mutableStateOf(initialRule?.wifiOnly ?: true) }
     var showAdvanced by remember { mutableStateOf(false) }
 
@@ -867,6 +868,7 @@ private fun SyncRuleEditorScreen(
     }
 
     val isSamePath = sourcePath.isNotBlank() && sourcePath == targetPath
+    val usesSmb = sourcePath.startsWith("smb://") || targetPath.startsWith("smb://")
     val canSave = sourcePath.isNotBlank() && targetPath.isNotBlank() && !isSamePath
 
     BackHandler(onBack = onBack)
@@ -910,6 +912,7 @@ private fun SyncRuleEditorScreen(
                                     deleteSourceAfterSync = if (twoWay) false else deleteSourceAfterSync,
                                     includeSubfolders = includeSubfolders,
                                     ignoreHidden = ignoreHidden,
+                                    skipSmbHashCheck = if (usesSmb) skipSmbHashCheck else false,
                                     wifiOnly = wifiOnly,
                                     scheduleInterval = scheduleInterval,
                                     enabled = initialRule?.enabled ?: true,
@@ -1057,6 +1060,15 @@ private fun SyncRuleEditorScreen(
                         subtitle = deleteSubtitle,
                         checked = deleteMissing,
                         onCheckedChange = { deleteMissing = it },
+                    )
+                }
+
+                if (usesSmb) {
+                    SyncToggleRow(
+                        title = "Hashvergleich für SMB überspringen",
+                        subtitle = "Vergleicht Dateien bei SMB nur über Größe und Zeitstempel statt über MD5-Hashes. Deutlich schneller bei vielen oder großen Dateien.",
+                        checked = skipSmbHashCheck,
+                        onCheckedChange = { skipSmbHashCheck = it },
                     )
                 }
             }

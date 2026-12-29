@@ -113,6 +113,7 @@ object SyncRuleStore {
                     relativePath = rel,
                     sizeBytes = entry.optLong("size", 0L),
                     lastModifiedMs = entry.optLong("mtime", 0L),
+                    md5 = entry.optString("md5").ifBlank { null },
                 )
             }
             result
@@ -128,6 +129,9 @@ object SyncRuleStore {
                 JSONObject().apply {
                     put("size", entry.sizeBytes)
                     put("mtime", entry.lastModifiedMs)
+                    if (!entry.md5.isNullOrBlank()) {
+                        put("md5", entry.md5)
+                    }
                 },
             )
         }
@@ -214,6 +218,7 @@ object SyncRuleStore {
                             deleteSourceAfterSync = if (twoWay) false else obj.optBoolean("deleteSourceAfterSync", false),
                             includeSubfolders = obj.optBoolean("includeSubfolders", true),
                             ignoreHidden = obj.optBoolean("ignoreHidden", true),
+                            skipSmbHashCheck = obj.optBoolean("skipSmbHashCheck", false),
                             wifiOnly = obj.optBoolean("wifiOnly", true),
                             scheduleInterval = schedule,
                             enabled = obj.optBoolean("enabled", true),
@@ -244,6 +249,7 @@ object SyncRuleStore {
                     put("deleteSourceAfterSync", rule.deleteSourceAfterSync)
                     put("includeSubfolders", rule.includeSubfolders)
                     put("ignoreHidden", rule.ignoreHidden)
+                    put("skipSmbHashCheck", rule.skipSmbHashCheck)
                     put("wifiOnly", rule.wifiOnly)
                     put("scheduleInterval", rule.scheduleInterval.name)
                     put("enabled", rule.enabled)

@@ -16,6 +16,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 data class SyncPreviewResult(
@@ -37,9 +39,12 @@ class SyncEngine(private val context: Context) {
 
     suspend fun preview(rule: SyncRule): Result<SyncPreviewResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
-            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
             val snapshot = SyncRuleStore.loadSnapshot(context, rule.id)
+            val sourceType = locationTypeForPath(rule.sourcePath)
+            val targetType = locationTypeForPath(rule.targetPath)
+            val useHashes = !rule.skipSmbHashCheck || (sourceType != LocationType.SMB && targetType != LocationType.SMB)
+            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner", useHashes, snapshot)
+            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner", useHashes, snapshot)
             val plan = SyncDiffPlanner.plan(
                 rule = rule,
                 sourceFiles = sourceScan.entries,
@@ -74,10 +79,11 @@ class SyncEngine(private val context: Context) {
             onProgress?.invoke("Ordner werden verglichen…", 0L, 1L)
             val sourceType = locationTypeForPath(rule.sourcePath)
             val targetType = locationTypeForPath(rule.targetPath)
-
-            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
-            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
+            val useHashes = !rule.skipSmbHashCheck || (sourceType != LocationType.SMB && targetType != LocationType.SMB)
             val snapshot = SyncRuleStore.loadSnapshot(context, rule.id)
+
+            val sourceScan = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner", useHashes, snapshot)
+            val targetScan = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner", useHashes, snapshot)
             val plan = SyncDiffPlanner.plan(
                 rule = rule,
                 sourceFiles = sourceScan.entries,
@@ -153,6 +159,7 @@ class SyncEngine(private val context: Context) {
                                 toNodes = targetNodeByRel,
                                 toFolderCache = targetFolderCache,
                                 deleteSourceAfterTransfer = item.deleteSourceAfterTransfer,
+                                verifyHashBeforeDelete = useHashes,
                                 onItemBytes = { delta ->
                                     onProgress?.invoke(
                                         fileName,
@@ -180,6 +187,7 @@ class SyncEngine(private val context: Context) {
                                 toNodes = sourceNodeByRel,
                                 toFolderCache = sourceFolderCache,
                                 deleteSourceAfterTransfer = item.deleteSourceAfterTransfer,
+                                verifyHashBeforeDelete = useHashes,
                                 onItemBytes = { delta ->
                                     onProgress?.invoke(
                                         fileName,
@@ -249,8 +257,8 @@ class SyncEngine(private val context: Context) {
             invalidateSide(rule.sourcePath, sourceType, sourceFolderCache.values)
             invalidateSide(rule.targetPath, targetType, targetFolderCache.values)
 
-            val updatedSource = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner")
-            val updatedTarget = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner")
+            val updatedSource = scanSide(rule.sourcePath, rule.includeSubfolders, rule.ignoreHidden, "Quellordner", useHashes, snapshot)
+            val updatedTarget = scanSide(rule.targetPath, rule.includeSubfolders, rule.ignoreHidden, "Zielordner", useHashes, snapshot)
             val commonSnapshot = LinkedHashMap<String, SyncFileEntry>()
             updatedSource.entries.forEach { (rel, s) ->
                 val t = updatedTarget.entries[rel]
@@ -300,6 +308,7 @@ class SyncEngine(private val context: Context) {
         toNodes: MutableMap<String, VfsNode>,
         toFolderCache: MutableMap<String, String>,
         deleteSourceAfterTransfer: Boolean,
+        verifyHashBeforeDelete: Boolean,
         onItemBytes: (Long) -> Unit,
     ): Long {
         var tempFile: File? = null
@@ -307,6 +316,7 @@ class SyncEngine(private val context: Context) {
             val sourceLocalFile: File
             val expectedSize: Long
             val sourceLastModifiedMs: Long
+            var expectedMd5: String? = null
 
             if (fromType == LocationType.LOCAL) {
                 val f = File(fromRoot, relativePath)
@@ -314,12 +324,16 @@ class SyncEngine(private val context: Context) {
                 sourceLocalFile = f
                 expectedSize = f.length()
                 sourceLastModifiedMs = f.lastModified()
+                if (verifyHashBeforeDelete && deleteSourceAfterTransfer) {
+                    expectedMd5 = computeFileMd5(f)
+                }
             } else {
                 val fromProvider = remoteProviderFor(fromType, fromRoot)
                 val remoteNode = fromNodes[relativePath]
                     ?: throw IllegalStateException("Quelldatei fehlt: $relativePath")
                 expectedSize = remoteNode.sizeBytes
                 sourceLastModifiedMs = remoteNode.lastModifiedMs
+                expectedMd5 = remoteNode.md5Checksum
 
                 if (toType == LocationType.LOCAL) {
                     val destFile = File(toRoot, relativePath)
@@ -349,8 +363,16 @@ class SyncEngine(private val context: Context) {
                     }
                     if (deleteSourceAfterTransfer) {
                         val sizeMatches = destFile.isFile && (expectedSize < 0L || destFile.length() == expectedSize)
-                        if (!sizeMatches) {
-                            throw IllegalStateException("Übertragung nicht bestätigt, Quelldatei behalten: $relativePath")
+                        val hashMatches = if (verifyHashBeforeDelete && !expectedMd5.isNullOrBlank()) {
+                            computeFileMd5(destFile).equals(expectedMd5, ignoreCase = true)
+                        } else if (verifyHashBeforeDelete && fromType == LocationType.SMB) {
+                            val remoteMd5 = fromProvider.openInputStream(remoteNode.path).use { computeStreamMd5(it) }
+                            computeFileMd5(destFile).equals(remoteMd5, ignoreCase = true)
+                        } else {
+                            true
+                        }
+                        if (!sizeMatches || !hashMatches) {
+                            throw IllegalStateException("Hash- oder Größenprüfung fehlgeschlagen, Quelldatei behalten: $relativePath")
                         }
                         fromProvider.delete(listOf(remoteNode.path)).getOrThrow()
                     }
@@ -384,8 +406,14 @@ class SyncEngine(private val context: Context) {
                 onItemBytes(expectedSize.coerceAtLeast(0L))
                 if (deleteSourceAfterTransfer) {
                     val sizeMatches = destFile.isFile && destFile.length() == expectedSize
-                    if (!sizeMatches) {
-                        throw IllegalStateException("Übertragung nicht bestätigt, Quelldatei behalten: $relativePath")
+                    val hashMatches = if (verifyHashBeforeDelete) {
+                        val srcHash = expectedMd5 ?: computeFileMd5(sourceLocalFile)
+                        computeFileMd5(destFile).equals(srcHash, ignoreCase = true)
+                    } else {
+                        true
+                    }
+                    if (!sizeMatches || !hashMatches) {
+                        throw IllegalStateException("Hash- oder Größenprüfung fehlgeschlagen, Quelldatei behalten: $relativePath")
                     }
                     if (!sourceLocalFile.delete()) {
                         throw IllegalStateException("Quelldatei konnte nicht gelöscht werden: $relativePath")
@@ -440,14 +468,20 @@ class SyncEngine(private val context: Context) {
             }
 
             if (deleteSourceAfterTransfer) {
+                val srcHash = if (verifyHashBeforeDelete) {
+                    expectedMd5 ?: computeFileMd5(sourceLocalFile)
+                } else {
+                    null
+                }
                 val verified = verifyRemoteFileExistsWithSize(
                     provider = toProvider,
                     targetFolderPath = targetFolderPath,
                     fileName = sourceLocalFile.name,
                     expectedSize = sourceLocalFile.length(),
+                    expectedMd5 = srcHash,
                 )
                 if (!verified) {
-                    throw IllegalStateException("Upload nicht bestätigt, Quelldatei behalten: $relativePath")
+                    throw IllegalStateException("Hash- oder Größenprüfung fehlgeschlagen, Quelldatei behalten: $relativePath")
                 }
                 if (fromType == LocationType.LOCAL) {
                     if (!sourceLocalFile.delete()) {
@@ -562,14 +596,26 @@ class SyncEngine(private val context: Context) {
         fileName: String,
         expectedSize: Long,
         excludePath: String? = null,
+        expectedMd5: String? = null,
     ): Boolean {
         val children = listForceRefresh(provider, targetFolderPath)
-        return children.any { node ->
+        val candidate = children.firstOrNull { node ->
             !node.isDirectory &&
                 (excludePath == null || node.path != excludePath) &&
                 node.name == fileName &&
                 (expectedSize < 0L || node.sizeBytes == expectedSize)
+        } ?: return false
+
+        if (expectedMd5.isNullOrBlank()) return true
+        val remoteHash = candidate.md5Checksum
+        if (!remoteHash.isNullOrBlank()) {
+            return remoteHash.equals(expectedMd5, ignoreCase = true)
         }
+        // Kein API-Hash (z. B. SMB): Datei-Stream hashen, um vor dem Löschen sicherzugehen.
+        return runCatching {
+            val computed = provider.openInputStream(candidate.path).use { computeStreamMd5(it) }
+            computed.equals(expectedMd5, ignoreCase = true)
+        }.getOrDefault(false)
     }
 
     private suspend fun ensureRemoteFolder(
@@ -626,6 +672,8 @@ class SyncEngine(private val context: Context) {
         includeSubfolders: Boolean,
         ignoreHidden: Boolean,
         label: String,
+        computeHashes: Boolean,
+        snapshot: Map<String, SyncFileEntry>,
     ): SideScanResult {
         val type = locationTypeForPath(rootPath)
         if (type == LocationType.LOCAL) {
@@ -634,22 +682,25 @@ class SyncEngine(private val context: Context) {
                 throw IllegalStateException("$label existiert nicht: $rootPath")
             }
             return SideScanResult(
-                entries = scanLocalFiles(dir, includeSubfolders, ignoreHidden),
+                entries = scanLocalFiles(dir, includeSubfolders, ignoreHidden, computeHashes, snapshot),
                 nodes = emptyMap(),
                 folderPaths = emptyMap(),
             )
         }
         val provider = remoteProviderFor(type, rootPath)
-        return scanRemoteFiles(provider, rootPath, includeSubfolders, ignoreHidden)
+        return scanRemoteFiles(provider, rootPath, includeSubfolders, ignoreHidden, computeHashes, snapshot)
     }
 
-    private fun scanLocalFiles(
+    private suspend fun scanLocalFiles(
         rootDir: File,
         includeSubfolders: Boolean,
         ignoreHidden: Boolean,
+        computeHashes: Boolean,
+        snapshot: Map<String, SyncFileEntry>,
     ): Map<String, SyncFileEntry> {
         val entries = LinkedHashMap<String, SyncFileEntry>()
-        fun walk(dir: File, prefix: String) {
+        suspend fun walk(dir: File, prefix: String) {
+            currentCoroutineContext().ensureActive()
             val children = dir.listFiles() ?: return
             for (child in children) {
                 if (ignoreHidden && child.name.startsWith(".")) continue
@@ -657,10 +708,21 @@ class SyncEngine(private val context: Context) {
                 if (child.isDirectory) {
                     if (includeSubfolders) walk(child, rel)
                 } else if (child.isFile) {
+                    val size = child.length()
+                    val mtime = child.lastModified()
+                    val cached = snapshot[rel]
+                    val md5 = if (!computeHashes) {
+                        null
+                    } else if (cached != null && !cached.md5.isNullOrBlank() && cached.sizeBytes == size && cached.lastModifiedMs == mtime) {
+                        cached.md5
+                    } else {
+                        runCatching { computeFileMd5(child) }.getOrNull()
+                    }
                     entries[rel] = SyncFileEntry(
                         relativePath = rel,
-                        sizeBytes = child.length(),
-                        lastModifiedMs = child.lastModified(),
+                        sizeBytes = size,
+                        lastModifiedMs = mtime,
+                        md5 = md5,
                     )
                 }
             }
@@ -674,6 +736,8 @@ class SyncEngine(private val context: Context) {
         rootPath: String,
         includeSubfolders: Boolean,
         ignoreHidden: Boolean,
+        computeHashes: Boolean,
+        snapshot: Map<String, SyncFileEntry>,
     ): SideScanResult {
         val entries = LinkedHashMap<String, SyncFileEntry>()
         val nodes = LinkedHashMap<String, VfsNode>()
@@ -692,10 +756,20 @@ class SyncEngine(private val context: Context) {
                         walk(child.path, rel)
                     }
                 } else {
+                    val cached = snapshot[rel]
+                    val md5 = when {
+                        !child.md5Checksum.isNullOrBlank() -> child.md5Checksum
+                        !computeHashes -> null
+                        cached != null && !cached.md5.isNullOrBlank() && cached.sizeBytes == child.sizeBytes && cached.lastModifiedMs == child.lastModifiedMs -> cached.md5
+                        else -> runCatching {
+                            provider.openInputStream(child.path).use { computeStreamMd5(it) }
+                        }.getOrNull()
+                    }
                     entries[rel] = SyncFileEntry(
                         relativePath = rel,
                         sizeBytes = child.sizeBytes,
                         lastModifiedMs = child.lastModifiedMs,
+                        md5 = md5,
                     )
                     nodes[rel] = child
                 }
@@ -704,6 +778,21 @@ class SyncEngine(private val context: Context) {
 
         walk(rootPath, "")
         return SideScanResult(entries, nodes, folderPaths)
+    }
+
+    private suspend fun computeFileMd5(file: File): String =
+        file.inputStream().use { computeStreamMd5(it) }
+
+    private suspend fun computeStreamMd5(input: InputStream): String {
+        val digest = MessageDigest.getInstance("MD5")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buffer)
+            if (read <= 0) break
+            digest.update(buffer, 0, read)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     companion object {

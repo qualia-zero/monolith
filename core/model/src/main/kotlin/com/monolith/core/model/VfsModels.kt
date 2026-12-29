@@ -49,6 +49,7 @@ data class VfsNode(
     val childCount: Int? = null,
     val thumbnailUrl: String? = null,
     val dateTakenMs: Long = 0L,
+    val md5Checksum: String? = null,
 )
 
 enum class SortBy {
