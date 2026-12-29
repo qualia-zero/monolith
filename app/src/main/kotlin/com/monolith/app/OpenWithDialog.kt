@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
@@ -59,6 +60,7 @@ internal const val HANDLER_INTERNAL_VIDEO = "internal:video"
 internal const val HANDLER_INTERNAL_AUDIO = "internal:audio"
 internal const val HANDLER_INTERNAL_TEXT = "internal:text"
 internal const val HANDLER_INTERNAL_ARCHIVE = "internal:archive"
+internal const val HANDLER_SAVE_TO_FOLDER = "internal:save_to_folder"
 
 internal data class OpenWithOption(
     val handlerId: String,
@@ -112,8 +114,20 @@ private fun categoryWildcardMime(category: FileCategory): String? = when (catego
     else -> null
 }
 
-internal fun buildOpenWithOptions(context: Context, node: VfsNode): List<OpenWithOption> {
+internal fun buildOpenWithOptions(
+    context: Context,
+    node: VfsNode,
+    includeSaveOption: Boolean = false,
+): List<OpenWithOption> {
     val options = mutableListOf<OpenWithOption>()
+
+    if (includeSaveOption) {
+        options += OpenWithOption(
+            handlerId = HANDLER_SAVE_TO_FOLDER,
+            label = "In Ordner speichern",
+            iconVector = Icons.Outlined.CreateNewFolder,
+        )
+    }
 
     when (node.category) {
         FileCategory.IMAGE -> options += OpenWithOption(
@@ -207,11 +221,14 @@ internal fun buildOpenWithOptions(context: Context, node: VfsNode): List<OpenWit
 @Composable
 internal fun OpenWithDialog(
     node: VfsNode,
+    includeSaveOption: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (option: OpenWithOption, always: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
-    val options = remember(node.path) { buildOpenWithOptions(context, node) }
+    val options = remember(node.path, includeSaveOption) {
+        buildOpenWithOptions(context, node, includeSaveOption = includeSaveOption)
+    }
     var selected by remember(node.path, options) { mutableStateOf(options.firstOrNull()) }
     val ext = remember(node.path) { resolveFileExtension(node) }
 
@@ -295,7 +312,9 @@ internal fun OpenWithDialog(
             }
         }
 
-        val alwaysEnabled = selected != null && ext.isNotEmpty()
+        val alwaysEnabled = selected != null &&
+            ext.isNotEmpty() &&
+            selected?.handlerId != HANDLER_SAVE_TO_FOLDER
         Row(
             modifier = Modifier
                 .fillMaxWidth()

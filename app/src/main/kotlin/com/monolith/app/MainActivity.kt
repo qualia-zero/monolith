@@ -100,6 +100,7 @@ private enum class MainDestination {
 private data class PendingOpenRequest(
     val node: VfsNode,
     val siblings: List<VfsNode>,
+    val incomingFiles: List<IncomingSharedFile>? = null,
 )
 
 class MainActivity : ComponentActivity() {
@@ -462,17 +463,6 @@ class MainActivity : ComponentActivity() {
             }
 
             fun openIncomingFiles(files: List<IncomingSharedFile>) {
-                val first = files.firstOrNull() ?: return
-                if (ArchiveEngine.isSupportedArchiveFile(first.file)) {
-                    archiveLaunchNonce++
-                    archiveLaunchRequest = ArchiveLaunchRequest(
-                        nonce = archiveLaunchNonce,
-                        mode = ArchiveToolMode.EXTRACT,
-                        archivePath = first.file.absolutePath,
-                    )
-                    activeDestination = MainDestination.ARCHIVE_TOOL
-                    return
-                }
                 val nodes = files.map { item ->
                     val mime = item.mimeType.ifBlank { MimeNormalizer.normalizeMime(item.displayName) }
                     val category = MimeNormalizer.categorize(
@@ -493,59 +483,134 @@ class MainActivity : ComponentActivity() {
                         category = category,
                     )
                 }
-                val firstNode = nodes.first()
-                when (firstNode.category) {
-                    FileCategory.IMAGE -> {
-                        val images = nodes.filter { it.category == FileCategory.IMAGE }.ifEmpty { listOf(firstNode) }
-                        openLocalWithAssociation(firstNode, images, HANDLER_INTERNAL_IMAGE, null, null)
-                    }
-                    FileCategory.VIDEO -> {
-                        val videos = nodes.filter { it.category == FileCategory.VIDEO }.ifEmpty { listOf(firstNode) }
-                        openLocalWithAssociation(firstNode, videos, HANDLER_INTERNAL_VIDEO, null, null)
-                    }
-                    FileCategory.AUDIO -> {
-                        val audios = nodes.filter { it.category == FileCategory.AUDIO }.ifEmpty { listOf(firstNode) }
-                        openLocalWithAssociation(firstNode, audios, HANDLER_INTERNAL_AUDIO, null, null)
-                    }
-                    FileCategory.TEXT -> {
-                        openLocalWithAssociation(firstNode, listOf(firstNode), HANDLER_INTERNAL_TEXT, null, null)
-                    }
-                    else -> handleOpenFile(firstNode, listOf(firstNode))
-                }
+                val firstNode = nodes.firstOrNull() ?: return
+                val siblings = nodes.filter { it.category == firstNode.category }.ifEmpty { listOf(firstNode) }
+                pendingOpen = PendingOpenRequest(
+                    node = firstNode,
+                    siblings = siblings,
+                    incomingFiles = files,
+                )
+            }
+
+            fun openSaveIncomingFilesPicker(sharedFiles: List<IncomingSharedFile>) {
+                shareSavePickerRequest = LocalPickerRequest(
+                    mode = LocalPickerMode.SINGLE_DIRECTORY,
+                    title = "Zielordner zum Speichern wählen",
+                    initialDirectory = explorerNavState.localPath.ifBlank { defaultRootDir },
+                    onConfirm = { dirs ->
+                        val targetPath = dirs.firstOrNull() ?: return@LocalPickerRequest
+                        scope.launch {
+                            if (targetPath.startsWith("gdrive://")) {
+                                var uploaded = 0
+                                var lastErr: Throwable? = null
+                                for (item in sharedFiles) {
+                                    val res = driveProvider.uploadFile(item.file, targetPath)
+                                    if (res.isSuccess) uploaded++ else lastErr = res.exceptionOrNull()
+                                }
+                                if (uploaded > 0) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (uploaded == 1) "1 Datei in Google Drive gespeichert." else "$uploaded Dateien in Google Drive gespeichert.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    explorerNavState.activeLocation = LocationType.GOOGLE_DRIVE
+                                    explorerNavState.driveStack = listOf(targetPath to "Google Drive")
+                                    activeDestination = MainDestination.EXPLORER
+                                } else {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        lastErr?.message ?: "Upload fehlgeschlagen.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            } else if (targetPath.startsWith("smb://")) {
+                                var uploaded = 0
+                                var lastErr: Throwable? = null
+                                for (item in sharedFiles) {
+                                    val res = smbProvider.uploadFile(item.file, targetPath)
+                                    if (res.isSuccess) uploaded++ else lastErr = res.exceptionOrNull()
+                                }
+                                if (uploaded > 0) {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (uploaded == 1) "1 Datei im SMB-Netzwerk gespeichert." else "$uploaded Dateien im SMB-Netzwerk gespeichert.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    val parsed = SmbPathParser.parse(targetPath)
+                                    val server = parsed?.let { SmbConnectionStore.getServer(this@MainActivity, it.serverId) }
+                                    if (server != null) {
+                                        SmbConnectionStore.setActiveServerId(this@MainActivity, server.id)
+                                        explorerNavState.activeSmbServerId = server.id
+                                        explorerNavState.smbStack = listOf(targetPath to server.effectiveDisplayName())
+                                        explorerNavState.activeLocation = LocationType.SMB
+                                        activeDestination = MainDestination.EXPLORER
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        lastErr?.message ?: "SMB-Upload fehlgeschlagen.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            } else {
+                                val res = copyIncomingFilesToDirectory(sharedFiles, File(targetPath))
+                                res.onSuccess { count ->
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (count == 1) "1 Datei gespeichert." else "$count Dateien gespeichert.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    openLocalFolderInExplorer(targetPath)
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        err.message ?: "Speichern fehlgeschlagen.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                )
             }
 
             LaunchedEffect(pendingExternalIntent) {
                 val incoming = pendingExternalIntent ?: return@LaunchedEffect
                 pendingExternalIntent = null
-                isResolvingExternalIntent = true
-                val payload = resolveIncomingIntent(applicationContext, incoming)
-                isResolvingExternalIntent = false
-                when {
-                    payload != null && payload.files.isNotEmpty() -> {
-                        if (payload.action == Intent.ACTION_VIEW) {
+                scope.launch {
+                    isResolvingExternalIntent = true
+                    val payload = try {
+                        resolveIncomingIntent(applicationContext, incoming)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    } finally {
+                        isResolvingExternalIntent = false
+                    }
+                    when {
+                        payload != null && payload.files.isNotEmpty() -> {
                             openIncomingFiles(payload.files)
-                        } else {
-                            pendingShareFiles = payload.files
                         }
-                    }
-                    payload != null && payload.sharedUrls.isNotEmpty() -> {
-                        downloaderSharedUrlText = payload.sharedUrls.joinToString("\n")
-                        downloaderSharedUrlNonce++
-                        activeDestination = MainDestination.DOWNLOADER
-                    }
-                    payload != null && payload.hasSharedText -> {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Kein gültiger Link zum Teilen gefunden.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    else -> {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Dateien konnten nicht geladen werden.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        payload != null && payload.sharedUrls.isNotEmpty() -> {
+                            downloaderSharedUrlText = payload.sharedUrls.joinToString("\n")
+                            downloaderSharedUrlNonce++
+                            activeDestination = MainDestination.DOWNLOADER
+                        }
+                        payload != null && payload.hasSharedText -> {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Kein gültiger Link zum Teilen gefunden.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        else -> {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Dateien konnten nicht geladen werden.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                     }
                 }
             }
@@ -861,9 +926,14 @@ class MainActivity : ComponentActivity() {
                 pendingOpen?.let { request ->
                     OpenWithDialog(
                         node = request.node,
+                        includeSaveOption = !request.incomingFiles.isNullOrEmpty(),
                         onDismiss = { pendingOpen = null },
                         onSelect = { option, always ->
                             pendingOpen = null
+                            if (option.handlerId == HANDLER_SAVE_TO_FOLDER) {
+                                request.incomingFiles?.let { openSaveIncomingFilesPicker(it) }
+                                return@OpenWithDialog
+                            }
                             if (always) {
                                 val ext = resolveFileExtension(request.node)
                                 if (ext.isNotEmpty()) {
@@ -926,85 +996,7 @@ class MainActivity : ComponentActivity() {
                         files = sharedFiles,
                         onSaveToFolder = {
                             pendingShareFiles = null
-                            shareSavePickerRequest = LocalPickerRequest(
-                                mode = LocalPickerMode.SINGLE_DIRECTORY,
-                                title = "Zielordner zum Speichern wählen",
-                                initialDirectory = explorerNavState.localPath.ifBlank { defaultRootDir },
-                                onConfirm = { dirs ->
-                                    val targetPath = dirs.firstOrNull() ?: return@LocalPickerRequest
-                                    scope.launch {
-                                        if (targetPath.startsWith("gdrive://")) {
-                                            var uploaded = 0
-                                            var lastErr: Throwable? = null
-                                            for (item in sharedFiles) {
-                                                val res = driveProvider.uploadFile(item.file, targetPath)
-                                                if (res.isSuccess) uploaded++ else lastErr = res.exceptionOrNull()
-                                            }
-                                            if (uploaded > 0) {
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    if (uploaded == 1) "1 Datei in Google Drive gespeichert." else "$uploaded Dateien in Google Drive gespeichert.",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                                explorerNavState.activeLocation = LocationType.GOOGLE_DRIVE
-                                                explorerNavState.driveStack = listOf(targetPath to "Google Drive")
-                                                activeDestination = MainDestination.EXPLORER
-                                            } else {
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    lastErr?.message ?: "Upload fehlgeschlagen.",
-                                                    Toast.LENGTH_LONG,
-                                                ).show()
-                                            }
-                                        } else if (targetPath.startsWith("smb://")) {
-                                            var uploaded = 0
-                                            var lastErr: Throwable? = null
-                                            for (item in sharedFiles) {
-                                                val res = smbProvider.uploadFile(item.file, targetPath)
-                                                if (res.isSuccess) uploaded++ else lastErr = res.exceptionOrNull()
-                                            }
-                                            if (uploaded > 0) {
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    if (uploaded == 1) "1 Datei im SMB-Netzwerk gespeichert." else "$uploaded Dateien im SMB-Netzwerk gespeichert.",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                                val parsed = SmbPathParser.parse(targetPath)
-                                                val server = parsed?.let { SmbConnectionStore.getServer(this@MainActivity, it.serverId) }
-                                                if (server != null) {
-                                                    SmbConnectionStore.setActiveServerId(this@MainActivity, server.id)
-                                                    explorerNavState.activeSmbServerId = server.id
-                                                    explorerNavState.smbStack = listOf(targetPath to server.effectiveDisplayName())
-                                                    explorerNavState.activeLocation = LocationType.SMB
-                                                    activeDestination = MainDestination.EXPLORER
-                                                }
-                                            } else {
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    lastErr?.message ?: "SMB-Upload fehlgeschlagen.",
-                                                    Toast.LENGTH_LONG,
-                                                ).show()
-                                            }
-                                        } else {
-                                            val res = copyIncomingFilesToDirectory(sharedFiles, File(targetPath))
-                                            res.onSuccess { count ->
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    if (count == 1) "1 Datei gespeichert." else "$count Dateien gespeichert.",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                                openLocalFolderInExplorer(targetPath)
-                                            }.onFailure { err ->
-                                                Toast.makeText(
-                                                    this@MainActivity,
-                                                    err.message ?: "Speichern fehlgeschlagen.",
-                                                    Toast.LENGTH_LONG,
-                                                ).show()
-                                            }
-                                        }
-                                    }
-                                },
-                            )
+                            openSaveIncomingFilesPicker(sharedFiles)
                         },
                         onOpenFiles = {
                             pendingShareFiles = null
