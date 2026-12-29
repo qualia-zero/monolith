@@ -313,7 +313,7 @@ class FileTransferService : Service() {
                             }
                             notificationManager.notify(
                                 resultNotificationId(taskId),
-                                buildResultNotification(taskId, doneTitle, summaryMsg),
+                                buildResultNotification(taskId, doneTitle, summaryMsg, isError = false),
                             )
                         },
                         onFailure = { err ->
@@ -340,7 +340,7 @@ class FileTransferService : Service() {
                             }
                             notificationManager.notify(
                                 resultNotificationId(taskId),
-                                buildResultNotification(taskId, failTitle, msg),
+                                buildResultNotification(taskId, failTitle, msg, isError = true),
                             )
                         },
                     )
@@ -723,7 +723,7 @@ class FileTransferService : Service() {
         }
         notificationManager.notify(
             resultNotificationId(job.taskId),
-            buildResultNotification(job.taskId, resultTitle, resultText),
+            buildResultNotification(job.taskId, resultTitle, resultText, isError = error != null),
         )
 
         val affectedPaths = if (job.isCloudDownload) {
@@ -1030,9 +1030,16 @@ class FileTransferService : Service() {
             .build()
     }
 
-    private fun buildResultNotification(taskId: Long, title: String, text: String): Notification {
+    private fun buildResultNotification(
+        taskId: Long,
+        title: String,
+        text: String,
+        isError: Boolean = false,
+    ): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(
+                if (isError) R.drawable.ic_notification_error else R.drawable.ic_notification_done,
+            )
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)

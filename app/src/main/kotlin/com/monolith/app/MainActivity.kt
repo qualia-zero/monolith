@@ -97,6 +97,8 @@ private enum class MainDestination {
     SETTINGS,
 }
 
+private const val ENABLE_TRANSFER_OVERLAY = false
+
 private data class PendingOpenRequest(
     val node: VfsNode,
     val siblings: List<VfsNode>,
@@ -204,7 +206,9 @@ class MainActivity : ComponentActivity() {
                 if (latestCreatedTaskId > highestSeenTaskId) {
                     highestSeenTaskId = latestCreatedTaskId
                     focusedTransferTaskId = latestCreatedTaskId
-                    showTransferOverlay = true
+                    if (ENABLE_TRANSFER_OVERLAY) {
+                        showTransferOverlay = true
+                    }
                 }
             }
 
@@ -231,7 +235,7 @@ class MainActivity : ComponentActivity() {
                         focusedTransferTaskId = targetId
                     }
                     notificationTargetTaskId = null
-                    if (transferTasks.isNotEmpty() || FileTransferService.progress.value != null) {
+                    if (ENABLE_TRANSFER_OVERLAY && (transferTasks.isNotEmpty() || FileTransferService.progress.value != null)) {
                         showTransferOverlay = true
                     }
                 }

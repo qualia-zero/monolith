@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.monolith.core.vfs.R as VfsR
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.CancellationException
@@ -633,7 +634,7 @@ class MediaDownloadService : Service() {
     ): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(
-                if (isError) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done,
+                if (isError) VfsR.drawable.ic_notification_error else VfsR.drawable.ic_notification_done,
             )
             .setContentTitle(title)
             .setContentText(text)

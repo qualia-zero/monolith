@@ -311,7 +311,10 @@ fun ExplorerScreen(
     var cacheVersionTick by remember { mutableIntStateOf(0) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var forceRefreshNextLoad by remember { mutableStateOf(false) }
+    var silentRefreshNextLoad by remember { mutableStateOf(false) }
     var loadRequestSeq by remember { mutableIntStateOf(0) }
+    val latestCurrentPath by rememberUpdatedState(currentPath)
+    val latestActiveLocation by rememberUpdatedState(activeLocation)
 
     val playbackState by remember {
         MpvEngine.uiState
@@ -331,7 +334,7 @@ fun ExplorerScreen(
 
     LaunchedEffect(Unit) {
         FileTransferService.events.collect { event ->
-            val currentNormalized = currentPath.trimEnd('/')
+            val currentNormalized = latestCurrentPath.trimEnd('/')
             val affectsCurrent = event.affectedPaths.any { affected ->
                 val norm = affected.trimEnd('/')
                 norm == currentNormalized ||
@@ -339,12 +342,13 @@ fun ExplorerScreen(
                     currentNormalized.startsWith("$norm/")
             }
             if (affectsCurrent) {
-                when (activeLocation) {
-                    LocationType.GOOGLE_DRIVE -> driveProvider.invalidateCache(currentPath)
-                    LocationType.SMB -> smbProvider.invalidateCache(currentPath)
+                when (latestActiveLocation) {
+                    LocationType.GOOGLE_DRIVE -> driveProvider.invalidateCache(latestCurrentPath)
+                    LocationType.SMB -> smbProvider.invalidateCache(latestCurrentPath)
                     else -> Unit
                 }
                 forceRefreshNextLoad = true
+                silentRefreshNextLoad = true
                 refreshTrigger++
             }
             cacheVersionTick++
@@ -452,11 +456,17 @@ fun ExplorerScreen(
             return@LaunchedEffect
         }
         val forceRefresh = forceRefreshNextLoad
+        val silentRefresh = silentRefreshNextLoad
         forceRefreshNextLoad = false
-        isLoading = when (activeLocation) {
-            LocationType.GOOGLE_DRIVE -> forceRefresh || !driveProvider.hasCachedList(currentPath, showHidden)
-            LocationType.SMB -> forceRefresh || !smbProvider.hasCachedList(currentPath, showHidden)
-            else -> false
+        silentRefreshNextLoad = false
+        isLoading = if (silentRefresh) {
+            false
+        } else {
+            when (activeLocation) {
+                LocationType.GOOGLE_DRIVE -> forceRefresh || !driveProvider.hasCachedList(currentPath, showHidden)
+                LocationType.SMB -> forceRefresh || !smbProvider.hasCachedList(currentPath, showHidden)
+                else -> false
+            }
         }
         try {
             val raw = when (activeLocation) {
