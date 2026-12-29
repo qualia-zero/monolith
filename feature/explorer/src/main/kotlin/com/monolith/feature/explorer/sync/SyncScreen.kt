@@ -289,11 +289,13 @@ fun SyncScreen(
                     Text(
                         text = "Keine Synchronisationsregeln",
                         style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
                     )
                     Text(
                         text = "Lege eine Regel an, um lokale Ordner mit Google Drive oder SMB abzugleichen.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.size(4.dp))
                     Button(
