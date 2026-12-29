@@ -581,7 +581,12 @@ class GoogleDriveVfsProvider(
             }
         } else {
             val fileId = extractId(sourcePath)
-            val body = JSONObject().put("parents", JSONArray().put(targetParentId))
+            val body = JSONObject().apply {
+                put("parents", JSONArray().put(targetParentId))
+                if (node.lastModifiedMs > 0L) {
+                    put("modifiedTime", Instant.ofEpochMilli(node.lastModifiedMs).toString())
+                }
+            }
             executeJsonRequest(
                 urlString = "$FILES_ENDPOINT/${urlEncode(fileId)}/copy",
                 method = "POST",
