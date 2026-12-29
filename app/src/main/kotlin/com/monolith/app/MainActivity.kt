@@ -49,7 +49,6 @@ import com.monolith.core.model.ThemeMode
 import com.monolith.core.model.VfsNode
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.ui.theme.MonolithTheme
-import com.monolith.core.vfs.FileTransferService
 import com.monolith.core.vfs.GoogleDriveAuthManager
 import com.monolith.core.vfs.GoogleDriveStreamProxy
 import com.monolith.core.vfs.GoogleDriveVfsProvider
@@ -97,8 +96,6 @@ private enum class MainDestination {
     SETTINGS,
 }
 
-private const val ENABLE_TRANSFER_OVERLAY = false
-
 private data class PendingOpenRequest(
     val node: VfsNode,
     val siblings: List<VfsNode>,
@@ -108,8 +105,6 @@ private data class PendingOpenRequest(
 
 class MainActivity : ComponentActivity() {
     private var hasStoragePermission by mutableStateOf(false)
-    private var openTransferFromNotification by mutableStateOf(false)
-    private var notificationTargetTaskId by mutableStateOf<Long?>(null)
     private var openDownloaderFromNotification by mutableStateOf(false)
     private var pendingExternalIntent by mutableStateOf<Intent?>(null)
 
@@ -158,12 +153,6 @@ class MainActivity : ComponentActivity() {
             var downloaderSharedUrlText by remember { mutableStateOf("") }
             var isResolvingExternalIntent by remember { mutableStateOf(false) }
             var downloadingRemoteFile by remember { mutableStateOf<Pair<String, String>?>(null) }
-            val transferProgress by FileTransferService.progress.collectAsState()
-            val transferTasks by FileTransferService.tasks.collectAsState()
-            val latestCreatedTaskId by FileTransferService.latestCreatedTaskId.collectAsState()
-            var highestSeenTaskId by remember { mutableStateOf(0L) }
-            var focusedTransferTaskId by remember { mutableStateOf<Long?>(null) }
-            var showTransferOverlay by remember { mutableStateOf(false) }
             var availableAppUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
             var showUpdateDialog by remember { mutableStateOf(false) }
             var updateInitialNeedsPermission by remember { mutableStateOf(false) }
@@ -198,45 +187,6 @@ class MainActivity : ComponentActivity() {
                     val result = AppUpdateManager.checkForUpdate(applicationContext, currentVersionName)
                     if (result is AppUpdateCheckResult.UpdateAvailable) {
                         availableAppUpdate = result.release
-                    }
-                }
-            }
-
-            LaunchedEffect(latestCreatedTaskId) {
-                if (latestCreatedTaskId > highestSeenTaskId) {
-                    highestSeenTaskId = latestCreatedTaskId
-                    focusedTransferTaskId = latestCreatedTaskId
-                    if (ENABLE_TRANSFER_OVERLAY) {
-                        showTransferOverlay = true
-                    }
-                }
-            }
-
-            LaunchedEffect(showTransferOverlay, focusedTransferTaskId, transferTasks) {
-                if (!showTransferOverlay) return@LaunchedEffect
-                val activeProgress = focusedTransferTaskId?.let { transferTasks[it] }
-                    ?: return@LaunchedEffect
-                if (activeProgress.isFinished && activeProgress.errorMessage == null && !activeProgress.isCancelled) {
-                    val nextUnfinished = transferTasks.values
-                        .filter { !it.isFinished && it.taskId != activeProgress.taskId }
-                        .minByOrNull { it.taskId }
-                    if (nextUnfinished != null) {
-                        focusedTransferTaskId = nextUnfinished.taskId
-                    } else {
-                        showTransferOverlay = false
-                    }
-                }
-            }
-
-            LaunchedEffect(openTransferFromNotification) {
-                if (openTransferFromNotification) {
-                    openTransferFromNotification = false
-                    notificationTargetTaskId?.let { targetId ->
-                        focusedTransferTaskId = targetId
-                    }
-                    notificationTargetTaskId = null
-                    if (ENABLE_TRANSFER_OVERLAY && (transferTasks.isNotEmpty() || FileTransferService.progress.value != null)) {
-                        showTransferOverlay = true
                     }
                 }
             }
@@ -1051,37 +1001,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-
-                if (showTransferOverlay) {
-                    val activeProgress = focusedTransferTaskId?.let { transferTasks[it] }
-                        ?: if (focusedTransferTaskId == null) {
-                            transferProgress ?: transferTasks.values.lastOrNull()
-                        } else {
-                            null
-                        }
-                    activeProgress?.let { progress ->
-                        val activeTasks = transferTasks.values
-                            .filter { !it.isFinished || it.taskId == progress.taskId }
-                            .sortedBy { it.taskId }
-                        TransferProgressDialog(
-                            progress = progress,
-                            activeTasks = activeTasks,
-                            onSelectTask = { focusedTransferTaskId = it },
-                            onDismiss = { showTransferOverlay = false },
-                            onCancel = {
-                                FileTransferService.cancel(this@MainActivity, progress.taskId)
-                                val nextUnfinished = transferTasks.values
-                                    .filter { !it.isFinished && it.taskId != progress.taskId }
-                                    .minByOrNull { it.taskId }
-                                if (nextUnfinished != null) {
-                                    focusedTransferTaskId = nextUnfinished.taskId
-                                } else {
-                                    showTransferOverlay = false
-                                }
-                            },
-                        )
-                    }
-                }
             }
         }
     }
@@ -1093,14 +1012,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleTransferIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(FileTransferService.EXTRA_OPEN_TRANSFER_PANEL, false) == true) {
-            val targetId = intent.getLongExtra(FileTransferService.EXTRA_TRANSFER_TASK_ID, -1L)
-                .takeIf { it > 0L }
-            intent.removeExtra(FileTransferService.EXTRA_OPEN_TRANSFER_PANEL)
-            intent.removeExtra(FileTransferService.EXTRA_TRANSFER_TASK_ID)
-            notificationTargetTaskId = targetId
-            openTransferFromNotification = true
-        }
         if (intent?.getBooleanExtra(MediaDownloadService.EXTRA_OPEN_DOWNLOADER, false) == true) {
             intent.removeExtra(MediaDownloadService.EXTRA_OPEN_DOWNLOADER)
             openDownloaderFromNotification = true

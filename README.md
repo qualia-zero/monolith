@@ -9,12 +9,12 @@
   - Automatische SMB-Erkennung im lokalen Netzwerk (mDNS `_smb._tcp.` + paralleler Port-445-Subnetz-Scan) mit automatischem Hinzufügen gefundener Server sowie manueller Konfiguration und Sortierung per Drag-and-Drop.
   - Automatisch scrollender Chip-Brotkrumenpfad (`Intern` / Laufwerk / Drive-Konto / SMB-Server → Unterordner), direkte Ordnersuche sowie einheitliche `FileRow` und `LocalPathPickerDialog` in Explorer, Archivmanager und Teilen-Dialogen.
   - Verzeichnis-Cache pro Ordner für Drive und SMB mit Aktualisierung per Pull-to-Refresh sowie ein lokaler HTTP/1.1-Range-Streaming-Proxy (`SmbStreamProxy`) für direkte `libmpv`-Wiedergabe von SMB-Freigaben.
-  - Hintergrunddienst `FileTransferService` mit Byte-Integritätsprüfung, Live-Fortschrittsanzeige (`TransferProgressDialog`), Systembenachrichtigungen, dauerhaften Offline-Downloads (Dateien & Ordner) für Google Drive und SMB sowie Unterstützung für eingehende `ACTION_VIEW`-, `ACTION_SEND`- und `ACTION_SEND_MULTIPLE`-Intents.
+  - Hintergrunddienst `FileTransferService` mit Byte-Integritätsprüfung, Systembenachrichtigungen, dauerhaften Offline-Downloads (Dateien & Ordner) für Google Drive und SMB sowie Unterstützung für eingehende `ACTION_VIEW`-, `ACTION_SEND`- und `ACTION_SEND_MULTIPLE`-Intents.
 - **Archivmanager (`:feature:explorer` — `ArchiveToolScreen`, `ArchiveEngine`):**
   - Zweigeteilter **Entpacken / Packen**-Workflow für **ZIP**, **7z**, **RAR**, **TAR.GZ** und **TAR.XZ** mit Hintergrundsuche nach Archiven auf internem und externem Speicher.
   - **Verschlüsselung:** AES-256 (ZIP & 7z), ZipCrypto (ZIP) sowie 7z-Dateinamen- und Header-Verschlüsselung (`encryptFilenames`) mit Passwortabfrage und Markierung verschlüsselter Einträge.
   - **Mehrteilige Archive:** Erstellen, automatisches Gruppieren, Durchsuchen, Entpacken und Zusammenführen geteilter Archive (`.zip`/`.z01`, `.7z.001`, `.part1.rar`, `.r00`, `.tar.gz.001`).
-  - **Hintergrunddienst & Google Drive:** Pack- und Entpackvorgänge laufen über den `FileTransferService` mit `TransferProgressDialog` und unterstützen Google-Drive-Dateien sowie -Zielordner.
+  - **Hintergrunddienst & Google Drive:** Pack- und Entpackvorgänge laufen über den `FileTransferService` mit Systembenachrichtigungen und unterstützen Google-Drive-Dateien sowie -Zielordner.
   - **Verwaltung im Archiv:** Ordner im Archiv durchsuchen, Einträge direkt öffnen, gezielt entpacken, Dateien hinzufügen, umbenennen oder löschen, Formate umwandeln und Integrität prüfen.
 - **App-Verwaltung (`:feature:explorer` — `AppManagerScreen`, `AppManagerRepository`):**
   - Filterbare App-Liste (`Installiert`, `Alle Apps`, `System`) mit Sortierung (`Name`, `Größe`, `Cache`, `Aktualisiert`), Direktsuche und optionaler Größenaufschlüsselung über `StorageStatsManager` (`PACKAGE_USAGE_STATS`).
@@ -38,7 +38,7 @@
 
 ## Architektur
 
-- `:app` — Anwendungsrahmen, `MonolithApp`, `MainActivity`, `IncomingIntentHandler`, `OpenWithDialog`, `TransferProgressDialog`, Material-3-Theme-Host
+- `:app` — Anwendungsrahmen, `MonolithApp`, `MainActivity`, `IncomingIntentHandler`, `OpenWithDialog`, Material-3-Theme-Host
 - `:core:model` — Gemeinsame Domänenmodelle (`VfsNode`, `VfsLocation`, `TransferProgress`, `FileCategory`, `AppSettings`)
 - `:core:common` — MIME-Normalisierung (`MimeNormalizer`), Einstellungs-Persistenz (`AppSettingsStore`), lokale rotierende Diagnose (`MonolithDiagnostics`, ohne Telemetrie)
 - `:core:ui` — Material-3-Themes (`Obsidian`, `Phosphor`), `MonolithDialog`, `MonolithStarMenu`, `MonolithSwitch`, `MonolithRefreshIndicator` und `MonolithHaptics`

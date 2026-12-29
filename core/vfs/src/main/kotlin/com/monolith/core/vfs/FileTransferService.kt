@@ -1054,8 +1054,6 @@ class FileTransferService : Service() {
 
     private fun createLaunchPendingIntent(taskId: Long): PendingIntent? {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            putExtra(EXTRA_OPEN_TRANSFER_PANEL, true)
-            putExtra(EXTRA_TRANSFER_TASK_ID, taskId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         } ?: return null
         return PendingIntent.getActivity(
