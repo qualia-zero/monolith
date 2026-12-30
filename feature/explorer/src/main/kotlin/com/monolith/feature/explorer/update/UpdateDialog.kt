@@ -169,13 +169,12 @@ fun UpdateAvailableDialog(
                 }
             }
 
+            val apkLocation = if (downloadedApk?.inDownloads == true) "in „Downloads“" else "im App-Cache"
+            val apkSource = if (downloadedApk?.inDownloads == true) "aus „Downloads“" else "aus dem App-Cache"
+
             if (downloadedApk != null && blockReason == InstallBlockReason.NONE && !installBlocked) {
                 Text(
-                    text = if (downloadedApk!!.inDownloads) {
-                        "Die APK liegt in „Downloads“ und wird nach der Installation automatisch gelöscht."
-                    } else {
-                        "Die APK ist bereit zur Installation."
-                    },
+                    text = "Die APK liegt $apkLocation und wird nach der Installation automatisch gelöscht.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -184,14 +183,14 @@ fun UpdateAvailableDialog(
             when (blockReason) {
                 InstallBlockReason.ADVANCED_PROTECTION -> {
                     Text(
-                        text = "Das erweiterte Sicherheitsprogramm von Android blockiert die APK-Installation auf diesem Gerät. Deaktiviere es in den Gerätesicherheitseinstellungen oder installiere die Datei aus „Downloads“ per ADB.",
+                        text = "Das erweiterte Sicherheitsprogramm von Android blockiert die APK-Installation auf diesem Gerät. Deaktiviere es in den Gerätesicherheitseinstellungen oder installiere die Datei $apkSource per ADB.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 InstallBlockReason.DEVICE_POLICY -> {
                     Text(
-                        text = "Die Installation unbekannter Apps ist durch eine Geräterichtlinie gesperrt. Die APK liegt in „Downloads“.",
+                        text = "Die Installation unbekannter Apps ist durch eine Geräterichtlinie gesperrt. Die APK liegt $apkLocation.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -208,7 +207,7 @@ fun UpdateAvailableDialog(
 
             if (installBlocked) {
                 Text(
-                    text = "Die Installation wurde vom System blockiert. Die APK liegt in „Downloads“ und wird nach einer erfolgreichen Installation automatisch gelöscht.",
+                    text = "Die Installation wurde vom System blockiert. Die APK liegt $apkLocation und wird nach einer erfolgreichen Installation automatisch gelöscht.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
