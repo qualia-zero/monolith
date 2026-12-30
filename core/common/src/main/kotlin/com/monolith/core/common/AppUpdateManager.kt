@@ -608,6 +608,14 @@ object AppUpdateManager {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val candidates = context.packageManager.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != context.packageName }
+        val installer = candidates.firstOrNull {
+            it.activityInfo.packageName.contains("packageinstaller", ignoreCase = true)
+        } ?: candidates.singleOrNull()
+        if (installer != null) {
+            intent.setClassName(installer.activityInfo.packageName, installer.activityInfo.name)
+        }
         context.startActivity(intent)
     }
 }
