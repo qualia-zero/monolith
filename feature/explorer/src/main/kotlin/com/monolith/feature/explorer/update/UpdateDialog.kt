@@ -98,12 +98,13 @@ fun UpdateAvailableDialog(
 
     val isHardBlocked = blockReason == InstallBlockReason.ADVANCED_PROTECTION ||
         blockReason == InstallBlockReason.DEVICE_POLICY
+    val isCloseOnly = (downloadedApk != null && isHardBlocked) || !hasApk
 
     MonolithDialog(
         onDismissRequest = onDismiss,
         title = "Update verfügbar",
-        dismissLabel = "Später",
-        onDismissClick = onDismiss,
+        dismissLabel = if (isCloseOnly) null else "Später",
+        onDismissClick = if (isCloseOnly) null else onDismiss,
         confirmLabel = when {
             downloadedApk != null && isHardBlocked -> "Schließen"
             downloadedApk != null && blockReason == InstallBlockReason.MISSING_PERMISSION -> "Einstellungen öffnen"
