@@ -103,7 +103,7 @@ fun UpdateAvailableDialog(
     MonolithDialog(
         onDismissRequest = onDismiss,
         title = "Update verfügbar",
-        dismissLabel = if (isCloseOnly) null else "Später",
+        dismissLabel = if (isCloseOnly) null else "Schließen",
         onDismissClick = if (isCloseOnly) null else onDismiss,
         confirmLabel = when {
             downloadedApk != null && isHardBlocked -> "Schließen"
