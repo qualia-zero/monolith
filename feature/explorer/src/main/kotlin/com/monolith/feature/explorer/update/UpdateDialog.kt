@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -157,6 +159,7 @@ fun UpdateAvailableDialog(
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     MarkdownText(
@@ -172,8 +175,14 @@ fun UpdateAvailableDialog(
 
             val apkLocation = if (downloadedApk?.inDownloads == true) "in „Downloads“" else "im App-Cache"
             val apkSource = if (downloadedApk?.inDownloads == true) "aus „Downloads“" else "aus dem App-Cache"
+            val showReadyInfo = downloadedApk != null && blockReason == InstallBlockReason.NONE && !installBlocked
+            val hasInfoBelowNotes = showReadyInfo || blockReason != InstallBlockReason.NONE || installBlocked || !hasApk
 
-            if (downloadedApk != null && blockReason == InstallBlockReason.NONE && !installBlocked) {
+            if (release.releaseNotes.isNotBlank() && hasInfoBelowNotes) {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (showReadyInfo) {
                 Text(
                     text = "Die APK liegt $apkLocation und wird nach der Installation automatisch gelöscht.",
                     style = MaterialTheme.typography.bodySmall,
