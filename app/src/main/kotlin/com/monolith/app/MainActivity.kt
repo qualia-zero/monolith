@@ -37,6 +37,7 @@ import com.monolith.core.common.AppSettingsStore
 import com.monolith.core.common.AppUpdateCheckResult
 import com.monolith.core.common.AppUpdateManager
 import com.monolith.core.common.AppUpdateRelease
+import com.monolith.core.common.InstallBlockReason
 import com.monolith.core.common.FileAccessHistoryStore
 import com.monolith.core.common.DefaultAppsStore
 import com.monolith.core.common.MimeNormalizer
@@ -155,7 +156,7 @@ class MainActivity : ComponentActivity() {
             var downloadingRemoteFile by remember { mutableStateOf<Pair<String, String>?>(null) }
             var availableAppUpdate by remember { mutableStateOf<AppUpdateRelease?>(null) }
             var showUpdateDialog by remember { mutableStateOf(false) }
-            var updateInitialNeedsPermission by remember { mutableStateOf(false) }
+            var updateInitialBlockReason by remember { mutableStateOf(InstallBlockReason.NONE) }
             var updateInitialInstallBlocked by remember { mutableStateOf(false) }
             val updateDownloadCompletion by AppUpdateManager.latestDownloadCompletion.collectAsState()
             val currentVersionName = remember { AppUpdateManager.getCurrentVersionName(applicationContext) }
@@ -164,16 +165,17 @@ class MainActivity : ComponentActivity() {
                 val completion = updateDownloadCompletion ?: return@LaunchedEffect
                 AppUpdateManager.clearDownloadCompletion()
                 completion.result.onSuccess { apk ->
-                    if (!AppUpdateManager.canInstallPackages(applicationContext)) {
+                    val blockReason = AppUpdateManager.getInstallBlockReason(applicationContext)
+                    if (blockReason != InstallBlockReason.NONE) {
                         availableAppUpdate = completion.release
-                        updateInitialNeedsPermission = true
+                        updateInitialBlockReason = blockReason
                         updateInitialInstallBlocked = false
                         showUpdateDialog = true
                     } else {
                         val installRes = AppUpdateManager.installApk(applicationContext, apk)
                         if (installRes.isFailure) {
                             availableAppUpdate = completion.release
-                            updateInitialNeedsPermission = false
+                            updateInitialBlockReason = InstallBlockReason.NONE
                             updateInitialInstallBlocked = true
                             showUpdateDialog = true
                         }
@@ -981,11 +983,11 @@ class MainActivity : ComponentActivity() {
                         UpdateAvailableDialog(
                             release = release,
                             currentVersion = currentVersionName,
-                            initialNeedsInstallPermission = updateInitialNeedsPermission,
+                            initialBlockReason = updateInitialBlockReason,
                             initialInstallBlocked = updateInitialInstallBlocked,
                             onDismiss = {
                                 showUpdateDialog = false
-                                updateInitialNeedsPermission = false
+                                updateInitialBlockReason = InstallBlockReason.NONE
                                 updateInitialInstallBlocked = false
                             },
                         )
@@ -993,7 +995,7 @@ class MainActivity : ComponentActivity() {
                         UpdateAvailableBanner(
                             release = release,
                             onOpenDetails = {
-                                updateInitialNeedsPermission = false
+                                updateInitialBlockReason = InstallBlockReason.NONE
                                 updateInitialInstallBlocked = false
                                 showUpdateDialog = true
                             },

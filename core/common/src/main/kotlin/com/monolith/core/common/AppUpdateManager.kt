@@ -6,8 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.UserManager
 import android.provider.MediaStore
 import android.provider.Settings
+import android.security.advancedprotection.AdvancedProtectionManager
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -65,6 +67,13 @@ data class UpdateDownloadCompletion(
     val result: Result<DownloadedUpdateApk>,
     val timestampMs: Long = System.currentTimeMillis(),
 )
+
+enum class InstallBlockReason {
+    NONE,
+    MISSING_PERMISSION,
+    ADVANCED_PROTECTION,
+    DEVICE_POLICY,
+}
 
 object AppUpdateManager {
     private const val REPO_LATEST_URL = "https://api.github.com/repos/qualia-zero/monolith/releases/latest"
@@ -550,6 +559,30 @@ object AppUpdateManager {
         } else {
             true
         }
+    }
+
+    fun isAdvancedProtectionEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        return runCatching {
+            val manager = context.getSystemService(AdvancedProtectionManager::class.java)
+            manager?.isAdvancedProtectionEnabled == true
+        }.getOrDefault(false)
+    }
+
+    fun isUnknownSourcesRestrictedByPolicy(context: Context): Boolean {
+        return runCatching {
+            val userManager = context.getSystemService(UserManager::class.java) ?: return false
+            userManager.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    userManager.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY))
+        }.getOrDefault(false)
+    }
+
+    fun getInstallBlockReason(context: Context): InstallBlockReason {
+        if (isAdvancedProtectionEnabled(context)) return InstallBlockReason.ADVANCED_PROTECTION
+        if (isUnknownSourcesRestrictedByPolicy(context)) return InstallBlockReason.DEVICE_POLICY
+        if (!canInstallPackages(context)) return InstallBlockReason.MISSING_PERMISSION
+        return InstallBlockReason.NONE
     }
 
     fun openInstallPermissionSettings(context: Context) {

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monolith.core.common.AppUpdateManager
 import com.monolith.core.common.AppUpdateRelease
 import com.monolith.core.common.DownloadedUpdateApk
+import com.monolith.core.common.InstallBlockReason
 import com.monolith.core.ui.components.MonolithDialog
 import com.monolith.core.vfs.FileTransferService
 import com.monolith.feature.explorer.ai.MarkdownText
@@ -48,7 +49,7 @@ import java.util.Locale
 fun UpdateAvailableDialog(
     release: AppUpdateRelease,
     currentVersion: String,
-    initialNeedsInstallPermission: Boolean = false,
+    initialBlockReason: InstallBlockReason = InstallBlockReason.NONE,
     initialInstallBlocked: Boolean = false,
     onDismiss: () -> Unit,
 ) {
@@ -57,8 +58,8 @@ fun UpdateAvailableDialog(
     var downloadedApk by remember(release.versionName) {
         mutableStateOf(AppUpdateManager.findExistingDownloadedApk(context, release))
     }
-    var needsInstallPermission by remember(release.versionName, initialNeedsInstallPermission) {
-        mutableStateOf(initialNeedsInstallPermission)
+    var blockReason by remember(release.versionName, initialBlockReason) {
+        mutableStateOf(initialBlockReason)
     }
     var installBlocked by remember(release.versionName, initialInstallBlocked) {
         mutableStateOf(initialInstallBlocked)
@@ -67,10 +68,8 @@ fun UpdateAvailableDialog(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && needsInstallPermission) {
-                if (AppUpdateManager.canInstallPackages(context)) {
-                    needsInstallPermission = false
-                }
+            if (event == Lifecycle.Event.ON_RESUME && blockReason != InstallBlockReason.NONE) {
+                blockReason = AppUpdateManager.getInstallBlockReason(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -80,15 +79,16 @@ fun UpdateAvailableDialog(
     val hasApk = release.apkAsset != null
 
     fun triggerInstall(apk: DownloadedUpdateApk, openSettingsIfMissing: Boolean = true) {
-        if (!AppUpdateManager.canInstallPackages(context)) {
-            needsInstallPermission = true
+        val reason = AppUpdateManager.getInstallBlockReason(context)
+        if (reason != InstallBlockReason.NONE) {
+            blockReason = reason
             installBlocked = false
-            if (openSettingsIfMissing) {
+            if (reason == InstallBlockReason.MISSING_PERMISSION && openSettingsIfMissing) {
                 runCatching { AppUpdateManager.openInstallPermissionSettings(context) }
             }
             return
         }
-        needsInstallPermission = false
+        blockReason = InstallBlockReason.NONE
         installBlocked = false
         AppUpdateManager.installApk(context, apk)
             .onFailure {
@@ -96,19 +96,24 @@ fun UpdateAvailableDialog(
             }
     }
 
+    val isHardBlocked = blockReason == InstallBlockReason.ADVANCED_PROTECTION ||
+        blockReason == InstallBlockReason.DEVICE_POLICY
+
     MonolithDialog(
         onDismissRequest = onDismiss,
         title = "Update verfügbar",
         dismissLabel = "Später",
         onDismissClick = onDismiss,
         confirmLabel = when {
-            downloadedApk != null && needsInstallPermission -> "Einstellungen öffnen"
+            downloadedApk != null && isHardBlocked -> "Schließen"
+            downloadedApk != null && blockReason == InstallBlockReason.MISSING_PERMISSION -> "Einstellungen öffnen"
             downloadedApk != null -> "Installieren"
             hasApk -> "Herunterladen & installieren"
             else -> "Schließen"
         },
         onConfirmClick = {
             when {
+                downloadedApk != null && isHardBlocked -> onDismiss()
                 downloadedApk != null -> triggerInstall(downloadedApk!!, openSettingsIfMissing = true)
                 hasApk -> {
                     FileTransferService.enqueueUpdateDownloadTask(context, release)
@@ -142,7 +147,7 @@ fun UpdateAvailableDialog(
                 }
             }
             Text(
-                text = "Installiert ist aktuell Version $currentVersion.",
+                text = "Aktuell installiert: $currentVersion.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -164,29 +169,46 @@ fun UpdateAvailableDialog(
                 }
             }
 
-            if (downloadedApk != null && !needsInstallPermission && !installBlocked) {
+            if (downloadedApk != null && blockReason == InstallBlockReason.NONE && !installBlocked) {
                 Text(
                     text = if (downloadedApk!!.inDownloads) {
-                        "Die APK liegt im Ordner „Downloads“ und wird nach erfolgreicher Installation automatisch gelöscht."
+                        "Die APK liegt in „Downloads“ und wird nach der Installation automatisch gelöscht."
                     } else {
-                        "Die APK wurde heruntergeladen und ist bereit zur Installation."
+                        "Die APK ist bereit zur Installation."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            if (needsInstallPermission) {
-                Text(
-                    text = "Die APK wurde im Ordner „Downloads“ gespeichert. Bitte erlaube Monolith das Installieren unbekannter Apps. Falls der Erweiterte Schutz von Android aktiv ist, bleibt die Datei in „Downloads“ und wird nach einer erfolgreichen Installation automatisch gelöscht.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            when (blockReason) {
+                InstallBlockReason.ADVANCED_PROTECTION -> {
+                    Text(
+                        text = "Das erweiterte Sicherheitsprogramm von Android blockiert die APK-Installation auf diesem Gerät. Deaktiviere es in den Gerätesicherheitseinstellungen oder installiere die Datei aus „Downloads“ per ADB.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                InstallBlockReason.DEVICE_POLICY -> {
+                    Text(
+                        text = "Die Installation unbekannter Apps ist durch eine Geräterichtlinie gesperrt. Die APK liegt in „Downloads“.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                InstallBlockReason.MISSING_PERMISSION -> {
+                    Text(
+                        text = "Erlaube Monolith in den Einstellungen das Installieren unbekannter Apps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                InstallBlockReason.NONE -> Unit
             }
 
             if (installBlocked) {
                 Text(
-                    text = "Die automatische Installation wurde blockiert. Die APK bleibt im Ordner „Downloads“ gespeichert und wird nach einer manuellen Installation automatisch gelöscht.",
+                    text = "Die Installation wurde vom System blockiert. Die APK liegt in „Downloads“ und wird nach einer erfolgreichen Installation automatisch gelöscht.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -194,7 +216,7 @@ fun UpdateAvailableDialog(
 
             if (!hasApk) {
                 Text(
-                    text = "Für dieses Release wurde keine APK-Datei gefunden.",
+                    text = "Dieses Release enthält keine APK-Datei.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
