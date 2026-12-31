@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.Surface
+import com.monolith.core.common.M3uPlaylistParser
+import com.monolith.core.common.MimeNormalizer
 import com.monolith.core.common.MonolithDiagnostics
 import com.monolith.core.model.MediaTrack
 import com.monolith.core.model.MediaTrackType
@@ -19,6 +21,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -31,6 +36,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
     private const val CACERT_ASSET = "cacert.pem"
     private const val HISTORY_SAVE_INTERVAL_MS = 5_000L
     private const val GOOGLE_DRIVE_API_PREFIX = "https://www.googleapis.com/drive/"
+    private const val MAX_M3U_BYTES = 2 * 1024 * 1024
+    private const val M3U_HTTP_TIMEOUT_MS = 5_000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initLock = Any()
@@ -155,6 +162,7 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         playlist: List<Pair<String, String>> = emptyList(),
         httpHeaders: Map<String, String> = emptyMap(),
         autoPlay: Boolean = true,
+        resolveM3u: Boolean = true,
     ) {
         val appCtx = context.applicationContext
         ensureInitialized(appCtx)
@@ -163,6 +171,59 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         lastHttpHeaders = httpHeaders
         isIdleActive = false
         isLoadingMedia = true
+
+        if (resolveM3u && (MimeNormalizer.isM3uPlaylistFileName(uri) || MimeNormalizer.isM3uPlaylistFileName(title))) {
+            _uiState.update {
+                it.copy(
+                    mediaUri = uri,
+                    title = title,
+                    artist = "",
+                    album = "",
+                    isVideo = isVideo,
+                    isPlaying = autoPlay,
+                    isBuffering = true,
+                    isEnded = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    cacheDurationSec = 0.0,
+                    tracks = emptyList(),
+                    hasPrevious = false,
+                    hasNext = false,
+                    errorMessage = null,
+                )
+            }
+            scope.launch(Dispatchers.IO) {
+                val parsedEntries = readAndParseM3uPlaylist(appCtx, uri, httpHeaders)
+                if (generation != loadGeneration.get()) return@launch
+                if (parsedEntries.isNotEmpty()) {
+                    val (firstUri, firstTitle) = parsedEntries.first()
+                    loadMedia(
+                        context = appCtx,
+                        uri = firstUri,
+                        title = firstTitle,
+                        isVideo = isVideo,
+                        startPosMs = 0L,
+                        playlist = parsedEntries,
+                        httpHeaders = httpHeaders,
+                        autoPlay = autoPlay,
+                        resolveM3u = false,
+                    )
+                } else {
+                    loadMedia(
+                        context = appCtx,
+                        uri = uri,
+                        title = title,
+                        isVideo = isVideo,
+                        startPosMs = startPosMs,
+                        playlist = playlist,
+                        httpHeaders = httpHeaders,
+                        autoPlay = autoPlay,
+                        resolveM3u = false,
+                    )
+                }
+            }
+            return
+        }
 
         if (playlist.isNotEmpty()) {
             playlistItems = playlist
@@ -213,6 +274,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
                 durationMs = 0L,
                 cacheDurationSec = 0.0,
                 tracks = emptyList(),
+                hasPrevious = hasPrevious(),
+                hasNext = hasNext(),
                 errorMessage = null,
             )
         }
@@ -490,6 +553,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             isVideo = _uiState.value.isVideo,
             startPosMs = 0L,
             playlist = playlistItems,
+            httpHeaders = lastHttpHeaders,
+            resolveM3u = false,
         )
     }
 
@@ -508,6 +573,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             isVideo = _uiState.value.isVideo,
             startPosMs = 0L,
             playlist = playlistItems,
+            httpHeaders = lastHttpHeaders,
+            resolveM3u = false,
         )
     }
 
@@ -602,6 +669,64 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         currentIndex = -1
         _uiState.value = PlaybackUiState()
         appContext?.let { MediaPlaybackService.stopService(it) }
+    }
+
+    private fun readAndParseM3uPlaylist(
+        context: Context,
+        uriString: String,
+        httpHeaders: Map<String, String>,
+    ): List<Pair<String, String>> {
+        val content = runCatching {
+            when {
+                uriString.startsWith("file://", ignoreCase = true) -> {
+                    val path = Uri.parse(uriString).path ?: return emptyList()
+                    val file = File(path)
+                    if (!file.isFile || file.length() > MAX_M3U_BYTES) return emptyList()
+                    file.readText(StandardCharsets.UTF_8)
+                }
+                uriString.startsWith("content://", ignoreCase = true) -> {
+                    context.contentResolver.openInputStream(Uri.parse(uriString))?.use { stream ->
+                        readStreamCapped(stream, MAX_M3U_BYTES)
+                    } ?: return emptyList()
+                }
+                uriString.startsWith("http://", ignoreCase = true) ||
+                    uriString.startsWith("https://", ignoreCase = true) -> {
+                    val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = M3U_HTTP_TIMEOUT_MS
+                        readTimeout = M3U_HTTP_TIMEOUT_MS
+                        instanceFollowRedirects = true
+                        httpHeaders.forEach { (key, value) -> setRequestProperty(key, value) }
+                    }
+                    try {
+                        if (conn.responseCode !in 200..299) return emptyList()
+                        conn.inputStream.use { stream ->
+                            readStreamCapped(stream, MAX_M3U_BYTES)
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                else -> return emptyList()
+            }
+        }.onFailure { err ->
+            MonolithDiagnostics.logWarn(TAG, "M3U playlist read failed for $uriString: ${err.message}")
+        }.getOrNull() ?: return emptyList()
+
+        return M3uPlaylistParser.parse(content, baseUri = uriString)
+    }
+
+    private fun readStreamCapped(stream: java.io.InputStream, maxBytes: Int): String? {
+        val buffer = java.io.ByteArrayOutputStream()
+        val chunk = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(chunk)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) return null
+            buffer.write(chunk, 0, read)
+        }
+        return buffer.toString(StandardCharsets.UTF_8.name())
     }
 
     private fun buildHttpHeaderFields(

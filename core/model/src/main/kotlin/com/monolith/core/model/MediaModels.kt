@@ -56,6 +56,8 @@ data class PlaybackUiState(
     val cacheDurationSec: Double = 0.0,
     val speed: Float = 1.0f,
     val tracks: List<MediaTrack> = emptyList(),
+    val hasPrevious: Boolean = false,
+    val hasNext: Boolean = false,
     val isBackground: Boolean = false,
     val isInPip: Boolean = false,
     val errorMessage: String? = null,

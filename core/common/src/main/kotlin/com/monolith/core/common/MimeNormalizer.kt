@@ -32,6 +32,8 @@ object MimeNormalizer {
         "3g2" to "video/3gpp2",
         "3gpp2" to "video/3gpp2",
         "ogv" to "video/ogg",
+        "m3u" to "application/x-mpegurl",
+        "m3u8" to "application/vnd.apple.mpegurl",
     )
 
     private val audioExtensions = mapOf(
@@ -86,6 +88,12 @@ object MimeNormalizer {
 
     fun extensionOf(fileName: String): String =
         fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+    fun isM3uPlaylistFileName(fileName: String): Boolean {
+        val clean = fileName.substringBefore('?').substringBefore('#')
+        val ext = extensionOf(clean)
+        return ext == "m3u" || ext == "m3u8"
+    }
 
     fun isArchiveFileName(fileName: String): Boolean {
         val lower = fileName.lowercase(Locale.ROOT)

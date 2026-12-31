@@ -357,6 +357,8 @@ private fun VideoPlayerContent(
                     Spacer(modifier = Modifier.height(4.dp))
                     TransportControlsRow(
                         isPlaying = state.isPlaying,
+                        hasPrevious = state.hasPrevious,
+                        hasNext = state.hasNext,
                         iconTint = Color.White,
                     )
                 }
@@ -527,6 +529,8 @@ private fun AudioPlayerContent(
 
                 TransportControlsRow(
                     isPlaying = state.isPlaying,
+                    hasPrevious = state.hasPrevious,
+                    hasNext = state.hasNext,
                     iconTint = MaterialTheme.colorScheme.onSurface,
                 )
 
@@ -685,11 +689,10 @@ private fun SeekBarRow(
 @Composable
 private fun TransportControlsRow(
     isPlaying: Boolean,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
     iconTint: Color,
 ) {
-    val hasPrevious = MpvEngine.hasPrevious()
-    val hasNext = MpvEngine.hasNext()
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
