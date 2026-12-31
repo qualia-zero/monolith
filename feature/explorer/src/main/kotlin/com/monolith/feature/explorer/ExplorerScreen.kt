@@ -1680,6 +1680,24 @@ fun ExplorerScreen(
                 if (!singleNode.isDirectory) {
                     add(
                         CornerMenuItem(
+                            id = "sel_open_with",
+                            label = "Öffnen mit",
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            onClick = {
+                                val siblings = when (singleNode.category) {
+                                    FileCategory.VIDEO,
+                                    FileCategory.AUDIO,
+                                    FileCategory.IMAGE,
+                                    -> nodes.filter { it.category == singleNode.category }
+                                    else -> emptyList()
+                                }
+                                selectedPaths = emptySet()
+                                onOpenWith(singleNode, siblings)
+                            },
+                        ),
+                    )
+                    add(
+                        CornerMenuItem(
                             id = "sel_share",
                             label = "Teilen",
                             icon = Icons.Outlined.Share,
