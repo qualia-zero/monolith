@@ -133,11 +133,8 @@ internal fun buildOpenWithOptions(
         )
     }
 
-    val effectiveCategory = if (!node.isDirectory && MimeNormalizer.isM3uPlaylistFileName(node.name)) {
-        FileCategory.VIDEO
-    } else {
-        node.category
-    }
+    val isM3u = !node.isDirectory && MimeNormalizer.isM3uPlaylistFileName(node.name)
+    val effectiveCategory = if (isM3u) FileCategory.VIDEO else node.category
     when (effectiveCategory) {
         FileCategory.IMAGE -> options += OpenWithOption(
             handlerId = HANDLER_INTERNAL_IMAGE,
@@ -165,6 +162,14 @@ internal fun buildOpenWithOptions(
             iconVector = Icons.Outlined.FolderZip,
         )
         else -> Unit
+    }
+
+    if (isM3u || (!node.isDirectory && effectiveCategory == FileCategory.OTHER)) {
+        options += OpenWithOption(
+            handlerId = HANDLER_INTERNAL_TEXT,
+            label = "Monolith-Texteditor",
+            iconVector = Icons.Outlined.Description,
+        )
     }
 
     if (includeDownloaderOption) {

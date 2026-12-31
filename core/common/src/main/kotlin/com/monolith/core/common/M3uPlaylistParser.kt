@@ -93,14 +93,16 @@ object M3uPlaylistParser {
             val baseFile = runCatching { File(URI(baseUri)) }.getOrNull()
             if (baseFile != null) {
                 val parent = baseFile.parentFile ?: return entry
-                return File(parent, entry).canonicalFile.toURI().toString()
+                return runCatching { File(parent, entry).canonicalFile.toURI().toString() }
+                    .getOrDefault(entry)
             }
         }
 
         // Plain local file path
         if (baseUri.startsWith("/")) {
             val parent = File(baseUri).parentFile ?: return entry
-            return File(parent, entry).canonicalFile.toURI().toString()
+            return runCatching { File(parent, entry).canonicalFile.toURI().toString() }
+                .getOrDefault(entry)
         }
 
         // Remote HTTP/HTTPS/SMB base URI

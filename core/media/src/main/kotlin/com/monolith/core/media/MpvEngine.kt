@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -194,32 +195,34 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             }
             scope.launch(Dispatchers.IO) {
                 val parsedEntries = readAndParseM3uPlaylist(appCtx, uri, httpHeaders)
-                if (generation != loadGeneration.get()) return@launch
-                if (parsedEntries.isNotEmpty()) {
-                    val (firstUri, firstTitle) = parsedEntries.first()
-                    loadMedia(
-                        context = appCtx,
-                        uri = firstUri,
-                        title = firstTitle,
-                        isVideo = isVideo,
-                        startPosMs = 0L,
-                        playlist = parsedEntries,
-                        httpHeaders = httpHeaders,
-                        autoPlay = autoPlay,
-                        resolveM3u = false,
-                    )
-                } else {
-                    loadMedia(
-                        context = appCtx,
-                        uri = uri,
-                        title = title,
-                        isVideo = isVideo,
-                        startPosMs = startPosMs,
-                        playlist = playlist,
-                        httpHeaders = httpHeaders,
-                        autoPlay = autoPlay,
-                        resolveM3u = false,
-                    )
+                withContext(Dispatchers.Main) {
+                    if (generation != loadGeneration.get()) return@withContext
+                    if (parsedEntries.isNotEmpty()) {
+                        val (firstUri, firstTitle) = parsedEntries.first()
+                        loadMedia(
+                            context = appCtx,
+                            uri = firstUri,
+                            title = firstTitle,
+                            isVideo = isVideo,
+                            startPosMs = 0L,
+                            playlist = parsedEntries,
+                            httpHeaders = httpHeaders,
+                            autoPlay = autoPlay,
+                            resolveM3u = false,
+                        )
+                    } else {
+                        loadMedia(
+                            context = appCtx,
+                            uri = uri,
+                            title = title,
+                            isVideo = isVideo,
+                            startPosMs = startPosMs,
+                            playlist = playlist,
+                            httpHeaders = httpHeaders,
+                            autoPlay = autoPlay,
+                            resolveM3u = false,
+                        )
+                    }
                 }
             }
             return
