@@ -81,6 +81,12 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
     private var currentIndex: Int = -1
 
     @Volatile
+    private var lastFileLoaded: Boolean = false
+
+    @Volatile
+    private var lastMpvError: String? = null
+
+    @Volatile
     private var lastHistorySaveWallMs: Long = 0L
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
@@ -119,6 +125,8 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setOptionString("hwdec-codecs", "all")
             MPVLib.setOptionString("vd-lavc-threads", "0")
             MPVLib.setOptionString("save-position-on-quit", "no")
+            MPVLib.setOptionString("ytdl", "no")
+            MPVLib.setOptionString("load-scripts", "no")
             MPVLib.setOptionString("keep-open", "yes")
             MPVLib.setOptionString("force-window", "yes")
             MPVLib.setOptionString("cache", "yes")
@@ -847,10 +855,14 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
                 isIdleActive = false
                 isLoadingMedia = false
+                lastFileLoaded = false
+                lastMpvError = null
             }
             MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                 isIdleActive = false
                 isLoadingMedia = false
+                lastFileLoaded = true
+                lastMpvError = null
                 if (_uiState.value.mediaUri.isBlank()) return
                 refreshTracks()
                 readMpvMetadataFallback()
@@ -883,7 +895,32 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
             }
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
                 persistCurrentPosition()
-                _uiState.update { it.copy(isBuffering = false) }
+                val failedToLoad = !lastFileLoaded && _uiState.value.mediaUri.isNotBlank() && pendingLoadTarget == null
+                val errorMsg = if (failedToLoad) {
+                    val detail = lastMpvError
+                    when {
+                        detail != null && detail.contains("HTTP error", ignoreCase = true) -> {
+                            val code = Regex("""HTTP error\s+(\d{3})""", RegexOption.IGNORE_CASE)
+                                .find(detail)?.groupValues?.getOrNull(1)
+                            if (code != null) {
+                                "Stream oder Datei konnte nicht geöffnet werden (HTTP $code)."
+                            } else {
+                                "Stream oder Datei konnte nicht geöffnet werden."
+                            }
+                        }
+                        else -> "Stream oder Datei konnte nicht geöffnet werden."
+                    }
+                } else {
+                    null
+                }
+                _uiState.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = if (failedToLoad) false else it.isPlaying,
+                        isEnded = if (failedToLoad) true else it.isEnded,
+                        errorMessage = errorMsg ?: it.errorMessage,
+                    )
+                }
             }
         }
     }
@@ -893,6 +930,9 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         if (trimmed.isEmpty()) return
         if (level <= 20) {
             MonolithDiagnostics.logError("mpv:$prefix", trimmed)
+            if (!lastFileLoaded && lastMpvError == null) {
+                lastMpvError = trimmed
+            }
         } else if (level <= 30) {
             MonolithDiagnostics.logWarn("mpv:$prefix", trimmed)
         }
