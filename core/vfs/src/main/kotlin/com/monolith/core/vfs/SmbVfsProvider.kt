@@ -1115,20 +1115,26 @@ class SmbVfsProvider(
             buildList(arr.length()) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
-                    val category = runCatching {
-                        FileCategory.valueOf(obj.optString("category", FileCategory.OTHER.name))
-                    }.getOrDefault(FileCategory.OTHER)
+                    val name = obj.getString("name")
+                    val isDirectory = obj.optBoolean("isDirectory", false)
+                    val cachedMime = obj.optString("mimeType", "")
+                    val mimeType = if (isDirectory) "" else MimeNormalizer.normalizeMime(name, cachedMime)
+                    val category = if (isDirectory) {
+                        FileCategory.DIRECTORY
+                    } else {
+                        MimeNormalizer.categorize(name, false, mimeType)
+                    }
                     add(
                         VfsNode(
                             id = obj.getString("id"),
-                            name = obj.getString("name"),
+                            name = name,
                             path = obj.getString("path"),
                             parentPath = obj.optString("parentPath").ifEmpty { null },
                             locationType = LocationType.SMB,
-                            isDirectory = obj.optBoolean("isDirectory", false),
+                            isDirectory = isDirectory,
                             sizeBytes = obj.optLong("sizeBytes", 0L),
                             lastModifiedMs = obj.optLong("lastModifiedMs", 0L),
-                            mimeType = obj.optString("mimeType", ""),
+                            mimeType = mimeType,
                             category = category,
                         ),
                     )

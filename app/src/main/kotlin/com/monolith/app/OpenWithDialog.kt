@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
+import com.monolith.core.common.MimeNormalizer
 import com.monolith.core.model.DefaultAppAssociation
 import com.monolith.core.model.FileCategory
 import com.monolith.core.model.VfsNode
@@ -132,7 +133,12 @@ internal fun buildOpenWithOptions(
         )
     }
 
-    when (node.category) {
+    val effectiveCategory = if (!node.isDirectory && MimeNormalizer.isM3uPlaylistFileName(node.name)) {
+        FileCategory.VIDEO
+    } else {
+        node.category
+    }
+    when (effectiveCategory) {
         FileCategory.IMAGE -> options += OpenWithOption(
             handlerId = HANDLER_INTERNAL_IMAGE,
             label = "Monolith-Bildbetrachter",
