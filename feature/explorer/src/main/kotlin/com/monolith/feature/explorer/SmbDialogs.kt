@@ -135,7 +135,6 @@ fun SmbConnectionDialog(
     val scope = rememberCoroutineScope()
     val smbProvider = remember(context) { SmbVfsProvider(context.applicationContext) }
 
-    var activeEditId by remember(editingConfig) { mutableStateOf(editingConfig?.id) }
     var host by remember(editingConfig) { mutableStateOf(editingConfig?.host.orEmpty()) }
     var portText by remember(editingConfig) { mutableStateOf((editingConfig?.port ?: 445).toString()) }
     var share by remember(editingConfig) { mutableStateOf(editingConfig?.share.orEmpty()) }
@@ -185,7 +184,7 @@ fun SmbConnectionDialog(
         onConfirmClick = {
             val parsedPort = portText.trim().toIntOrNull()?.coerceIn(1, 65535) ?: 445
             val candidate = SmbServerConfig(
-                id = activeEditId ?: java.util.UUID.randomUUID().toString(),
+                id = editingConfig?.id ?: java.util.UUID.randomUUID().toString(),
                 displayName = displayName.trim().ifEmpty { hostTrimmed },
                 host = hostTrimmed,
                 port = parsedPort,
@@ -288,7 +287,6 @@ fun SmbConnectionDialog(
                                     val shouldUpdateDisplayName = displayName.isBlank() ||
                                         displayName.trim() == prevHost ||
                                         discoveredHosts.any { it.displayName == displayName.trim() || it.ip == displayName.trim() }
-                                    activeEditId = matchingSaved?.id
                                     host = matchingSaved?.host ?: discovered.ip
                                     portText = (matchingSaved?.port ?: discovered.port).toString()
                                     share = matchingSaved?.share.orEmpty()
