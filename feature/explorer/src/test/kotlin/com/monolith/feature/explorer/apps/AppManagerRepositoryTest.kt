@@ -230,13 +230,13 @@ class AppManagerRepositoryTest {
         )
 
         val formatted = AppManagerRepository.formatAuditReportText(report)
-        assertTrue(formatted.contains("Monolith App Audit Report"))
-        assertTrue(formatted.contains("Apps audited: 1"))
+        assertTrue(formatted.contains("Monolith App-Prüfbericht"))
+        assertTrue(formatted.contains("Geprüfte Apps: 1"))
         assertTrue(formatted.contains("CamApp (com.example.cam)"))
-        assertTrue(formatted.contains("Notifications: Erteilt"))
-        assertTrue(formatted.contains("Total permissions: 5"))
-        assertTrue(formatted.contains("Granted runtime (1): CAMERA"))
-        assertTrue(formatted.contains("Denied runtime (1): ACCESS_FINE_LOCATION"))
+        assertTrue(formatted.contains("Benachrichtigungen: Erteilt"))
+        assertTrue(formatted.contains("Berechtigungen gesamt: 5"))
+        assertTrue(formatted.contains("Erteilte Laufzeitberechtigungen (1): CAMERA"))
+        assertTrue(formatted.contains("Verweigerte Laufzeitberechtigungen (1): ACCESS_FINE_LOCATION"))
     }
 
     private fun makeApp(
