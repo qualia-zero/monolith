@@ -31,6 +31,7 @@ data class PlayerSettings(
     val useVolumeGesture: Boolean = false,
     val useBrightnessGesture: Boolean = false,
     val useDoubleTapGesture: Boolean = false,
+    val useSwipeNavigation: Boolean = false,
     val preloadEnabled: Boolean = true,
     val preloadLimitMb: Int = 128,
 )

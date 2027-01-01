@@ -25,6 +25,7 @@ object PlayerSettingsStore {
     private const val KEY_VOLUME_GESTURE = "use_volume_gesture"
     private const val KEY_BRIGHTNESS_GESTURE = "use_brightness_gesture"
     private const val KEY_DOUBLE_TAP_GESTURE = "use_double_tap_gesture"
+    private const val KEY_SWIPE_NAVIGATION = "use_swipe_navigation"
     private const val KEY_PRELOAD_ENABLED = "preload_enabled"
     private const val KEY_PRELOAD_LIMIT_MB = "preload_limit_mb"
 
@@ -71,6 +72,7 @@ object PlayerSettingsStore {
             useVolumeGesture = sp.getBoolean(KEY_VOLUME_GESTURE, defaults.useVolumeGesture),
             useBrightnessGesture = sp.getBoolean(KEY_BRIGHTNESS_GESTURE, defaults.useBrightnessGesture),
             useDoubleTapGesture = sp.getBoolean(KEY_DOUBLE_TAP_GESTURE, defaults.useDoubleTapGesture),
+            useSwipeNavigation = sp.getBoolean(KEY_SWIPE_NAVIGATION, defaults.useSwipeNavigation),
             preloadEnabled = sp.getBoolean(KEY_PRELOAD_ENABLED, defaults.preloadEnabled),
             preloadLimitMb = sp.getInt(KEY_PRELOAD_LIMIT_MB, defaults.preloadLimitMb).coerceAtLeast(0),
         )
@@ -88,6 +90,7 @@ object PlayerSettingsStore {
             ?.putBoolean(KEY_VOLUME_GESTURE, value.useVolumeGesture)
             ?.putBoolean(KEY_BRIGHTNESS_GESTURE, value.useBrightnessGesture)
             ?.putBoolean(KEY_DOUBLE_TAP_GESTURE, value.useDoubleTapGesture)
+            ?.putBoolean(KEY_SWIPE_NAVIGATION, value.useSwipeNavigation)
             ?.putBoolean(KEY_PRELOAD_ENABLED, value.preloadEnabled)
             ?.putInt(KEY_PRELOAD_LIMIT_MB, value.preloadLimitMb.coerceAtLeast(0))
             ?.apply()

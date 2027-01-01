@@ -569,9 +569,9 @@ object MpvEngine : MPVLib.EventObserver, MPVLib.LogObserver {
         )
     }
 
-    fun skipPrevious() {
+    fun skipPrevious(restartFirst: Boolean = true) {
         val ctx = appContext ?: return
-        if (_uiState.value.positionMs > 5_000L || !hasPrevious()) {
+        if ((restartFirst && _uiState.value.positionMs > 5_000L) || !hasPrevious()) {
             seekTo(0L)
             return
         }

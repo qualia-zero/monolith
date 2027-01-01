@@ -27,7 +27,7 @@
   - Vorkonfiguriert mit intelligenter VP9/H.264-Videoauswahl und M4A-Audio-Voreinstellungen, SponsorBlock-Filterung (`sponsor,selfpromo`), zufälligen Wartezeiten (`3–12s`), Metadaten- und Kapiteleinbettung, Cover-Einbettung für Audio sowie `--no-playlist` als Standard.
   - Modular konfigurierbar über das Drei-Punkt-Menü oben rechts (`Format & Qualität`, `SponsorBlock`, `Einbettung`, `Wartezeit`, `Zielordner & Name`, `yt-dlp-Engine`), ausgeführt im Vordergrunddienst mit Live-Fortschritt und Systembenachrichtigungen.
 - **Einheitlicher Medienplayer (`:feature:player`, `:core:media`):**
-  - Basierend auf `libmpv` / FFmpeg (`arm64-v8a`) mit Hardware-Dekodierung, Spur- und Untertitelwahl, Geschwindigkeitsregelung, optionalen Doppeltipp-Gesten, 128-MiB-Stream-Cache, Bild-in-Bild, Hintergrundwiedergabe und `MediaPlaybackService`-Steuerung inklusive 480p-`ARGB_8888`-Thumbnails.
+  - Basierend auf `libmpv` / FFmpeg (`arm64-v8a`) mit Hardware-Dekodierung, Spur- und Untertitelwahl, Geschwindigkeitsregelung, optionalen Doppeltipp-Gesten, optionalem Blättern durch Videos und M3U-Playlists per Wischgeste, 128-MiB-Stream-Cache, Bild-in-Bild, Hintergrundwiedergabe und `MediaPlaybackService`-Steuerung inklusive 480p-`ARGB_8888`-Thumbnails.
 - **Integrierte Betrachter (`:feature:viewers`):**
   - Texteditor und Bildbetrachter sowie System-App-Auswahl („Öffnen mit“) und Standard-App-Zuordnungen.
 - **Integrierter Multi-Provider-KI-Chat (`:feature:explorer`):**

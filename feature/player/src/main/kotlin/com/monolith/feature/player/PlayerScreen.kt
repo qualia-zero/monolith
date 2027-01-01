@@ -10,7 +10,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,9 +112,12 @@ import com.monolith.core.ui.theme.LocalMonolithButtonShape
 import com.monolith.core.ui.theme.clearFocusOnTap
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+private val SwipeMinDistance = 72.dp
+private val SwipeEdgeExclusion = 24.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,6 +140,7 @@ fun PlayerScreen(
         VideoPlayerContent(
             state = state,
             useDoubleTapGesture = settings.useDoubleTapGesture,
+            useSwipeNavigation = settings.useSwipeNavigation,
             isInPip = isInPip,
             controlsVisible = controlsVisible,
             onControlsVisibleChange = onControlsVisibleChange,
@@ -191,6 +199,7 @@ fun PlayerScreen(
 private fun VideoPlayerContent(
     state: PlaybackUiState,
     useDoubleTapGesture: Boolean,
+    useSwipeNavigation: Boolean,
     isInPip: Boolean,
     controlsVisible: Boolean,
     onControlsVisibleChange: (Boolean) -> Unit,
@@ -200,6 +209,7 @@ private fun VideoPlayerContent(
 ) {
     val currentControlsVisible by rememberUpdatedState(controlsVisible)
     val currentOnControlsVisibleChange by rememberUpdatedState(onControlsVisibleChange)
+    val currentState by rememberUpdatedState(state)
 
     LaunchedEffect(controlsVisible, state.isPlaying, isInPip) {
         if (controlsVisible && state.isPlaying && !isInPip) {
@@ -231,6 +241,33 @@ private fun VideoPlayerContent(
                         null
                     },
                 )
+            }
+            .pointerInput(isInPip, useSwipeNavigation) {
+                if (!useSwipeNavigation || isInPip) return@pointerInput
+                val edge = SwipeEdgeExclusion.toPx()
+                val minDistance = SwipeMinDistance.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Leave the screen edges to the system back gesture.
+                    if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+                    val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                        change.consume()
+                    } ?: return@awaitEachGesture
+                    var end = dragStart.position
+                    val completed = horizontalDrag(dragStart.id) { change ->
+                        end = change.position
+                        change.consume()
+                    }
+                    val delta = end - down.position
+                    if (!completed || abs(delta.x) < minDistance || abs(delta.x) <= abs(delta.y)) {
+                        return@awaitEachGesture
+                    }
+                    if (delta.x < 0f) {
+                        if (currentState.hasNext) MpvEngine.skipNext()
+                    } else if (currentState.hasPrevious) {
+                        MpvEngine.skipPrevious(restartFirst = false)
+                    }
+                }
             },
     ) {
         AndroidView(
@@ -892,6 +929,13 @@ private fun PlayerSettingsSheetContent(
             checked = settings.useDoubleTapGesture,
             onCheckedChange = { checked ->
                 onUpdateSettings { it.copy(useDoubleTapGesture = checked) }
+            },
+        )
+        SettingsToggleRow(
+            title = "Durch Wischen blättern",
+            checked = settings.useSwipeNavigation,
+            onCheckedChange = { checked ->
+                onUpdateSettings { it.copy(useSwipeNavigation = checked) }
             },
         )
         var preloadDraft by remember(settings.preloadLimitMb) {
