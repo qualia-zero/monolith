@@ -2332,7 +2332,7 @@ internal fun FileRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSelected) {
@@ -2361,12 +2361,9 @@ internal fun FileRow(
         }
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = node.name,
-                style = MaterialTheme.typography.bodyLarge,
+            FileNameText(
+                name = node.name,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val subtitle = if (node.isDirectory) {
                 node.childCount?.let { if (it == 1) "1 Element" else "$it Elemente" } ?: "Ordner"

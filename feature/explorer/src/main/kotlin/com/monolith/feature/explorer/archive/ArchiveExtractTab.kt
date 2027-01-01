@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.monolith.core.ui.components.MonolithLoadingSpinner
 import com.monolith.core.ui.components.monolithSelectedRow
 import com.monolith.core.ui.theme.LocalMonolithButtonShape
+import com.monolith.feature.explorer.FileNameText
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -424,7 +425,7 @@ internal fun ExtractArchiveTab(
                                     onClick = { onEntryClick(entry) },
                                     onLongClick = { onEntryLongClick(entry) },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (isSelected) {
@@ -458,12 +459,9 @@ internal fun ExtractArchiveTab(
                             }
                             Spacer(Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.name,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                FileNameText(
+                                    name = entry.name,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val sub = if (entry.isDirectory) {
                                     if (childrenCount == 1) "1 Element" else "$childrenCount Elemente"
@@ -562,7 +560,7 @@ private fun DiscoveredArchiveCard(
         onClick = onClick,
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -577,12 +575,9 @@ private fun DiscoveredArchiveCard(
                     modifier = Modifier.size(26.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = group.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
+                    FileNameText(
+                        name = group.displayName,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${formatArchiveBytes(group.totalSizeBytes)} • ${group.primaryFile.parentFile?.name.orEmpty()}",
